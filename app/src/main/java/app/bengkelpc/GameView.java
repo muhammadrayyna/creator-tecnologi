@@ -25,9 +25,9 @@ import app.bengkelpc.Model.Result;
 /** Seluruh tampilan game (gambar sementara dari bentuk dasar; aset asli menyusul). */
 public class GameView extends View {
     static final int W = 1280, H = 720;
-    static final int S_HUB = 0, S_ORDERS = 1, S_BUILD = 2, S_SHOP = 3, S_RESULT = 4;
+    static final int S_HUB = 0, S_ORDERS = 1, S_BUILD = 2, S_SHOP = 3, S_RESULT = 4, S_CLEAN = 5, S_TEST = 6;
 
-    static final int B_ORDERS = 1, B_SHOP = 2, B_BUILD = 3, B_TAB = 10, B_ACT = 20, B_SEND = 21, B_BACK = 22,
+    static final int B_ORDERS = 1, B_SHOP = 2, B_BUILD = 3, B_CLEAN = 4, B_CPART = 70, B_DONE = 85, B_TAB = 10, B_ACT = 20, B_SEND = 21, B_BACK = 22,
             B_ROW = 30, B_ACCEPT = 40, B_BUY = 50, B_OK = 60;
 
     private static class Btn {
@@ -59,6 +59,12 @@ public class GameView extends View {
     private String toast = "";
     private float toastT = 0f;
     private final Random rnd = new Random();
+    private float testT = 0f;
+    private boolean testDone = false;
+    private Part cleanPart;
+    private float[] bx = new float[0], by = new float[0], br = new float[0];
+    private boolean[] bgone = new boolean[0];
+    private int blobTotal = 1, cleanStart = 0;
 
     public GameView(Context c) {
         super(c);
@@ -72,7 +78,7 @@ public class GameView extends View {
         SharedPreferences.Editor e = getContext().getSharedPreferences("bengkel", Context.MODE_PRIVATE).edit();
         e.putInt("money", money).putInt("xp", xp).putInt("level", level);
         StringBuilder sb = new StringBuilder();
-        for (Part q : inv) sb.append(q.id).append(':').append(q.dur).append(';');
+        for (Part q : inv) sb.append(q.id).append(':').append(q.dur).append(':').append(q.dust).append(';');
         e.putString("inv", sb.toString());
         e.apply();
     }
@@ -93,8 +99,12 @@ public class GameView extends View {
                 String[] a = t.split(":");
                 Part q = Model.CATALOG.get(Integer.parseInt(a[0])).copy();
                 q.dur = Integer.parseInt(a[1]);
+                if (a.length > 2) q.dust = Integer.parseInt(a[2]);
                 inv.add(q);
             }
+            boolean hasCool = false;
+            for (Part q : inv) if (q.cat == Model.COOL) hasCool = true;
+            if (!hasCool) inv.add(Model.CATALOG.get(25).copy());
         } catch (Exception e) {
             inv = new ArrayList<Part>(Model.startingInventory());
             money = 500; xp = 0; level = 1;
@@ -107,7 +117,8 @@ public class GameView extends View {
 
     public boolean onBack() {
         if (screen == S_HUB) return false;
-        if (screen == S_RESULT) return true;
+        if (screen == S_RESULT || screen == S_TEST) return true;
+        if (screen == S_CLEAN && cleanPart != null) { finishClean(); return true; }
         screen = S_HUB;
         return true;
     }
@@ -195,6 +206,10 @@ public class GameView extends View {
         last = now;
         time += dt;
         if (toastT > 0) toastT -= dt;
+        if (screen == S_TEST) {
+            testT += dt;
+            if (testT >= 4.2f && !testDone) finishTest();
+        }
 
         sc = Math.min(getWidth() / (float) W, getHeight() / (float) H);
         ox = (getWidth() - W * sc) / 2f;
@@ -211,6 +226,8 @@ public class GameView extends View {
             case S_BUILD: drawBuild(c); break;
             case S_SHOP: drawShop(c); break;
             case S_RESULT: drawResult(c); break;
+            case S_CLEAN: drawClean(c); break;
+            case S_TEST: drawTest(c); break;
             default: drawHub(c); break;
         }
         if (toastT > 0) {
@@ -271,6 +288,7 @@ public class GameView extends View {
         button(c, 1060, 90, 200, 70, "ORDER", B_ORDERS, true, 0xFF7A3CFF);
         button(c, 1060, 176, 200, 70, "TOKO", B_SHOP, true, 0xFFE0782C);
         button(c, 1060, 262, 200, 70, "RAKIT", B_BUILD, active != null, 0xFF1FA85A);
+        button(c, 1060, 348, 200, 70, "BERSIHKAN", B_CLEAN, true, 0xFF2B9FB5);
         text(c, "Bengkel PC  (prototipe)", W - 20, H - 18, 18, 0x88FFFFFF, Paint.Align.RIGHT, false);
     }
 
@@ -321,7 +339,7 @@ public class GameView extends View {
         text(c, "RAKITAN", 252, 106, 22, 0xFFB98CFF, Paint.Align.LEFT, true);
         for (int i = 0; i < Model.NCAT; i++) {
             Part q = build.slot[i];
-            float y = 138 + i * 36;
+            float y = 136 + i * 32;
             text(c, Model.CAT_NAME[i], 252, y, 20, 0xFF9AA0B8, Paint.Align.LEFT, false);
             text(c, q == null ? "-" : q.name + "  (" + q.dur + "%)", 400, y, 20, q == null ? 0xFF666C88 : 0xFFFFFFFF, Paint.Align.LEFT, q != null);
         }
@@ -330,10 +348,13 @@ public class GameView extends View {
         text(c, "Daya: " + watts + "W / " + (psu == null ? 0 : psu.val) + "W", 252, 396, 20,
                 psu != null && watts > psu.val ? 0xFFFF6B6B : 0xFFCCD4FF, Paint.Align.LEFT, true);
 
+        float tp = Model.temp(build);
+        text(c, "Suhu beban penuh: " + (tp > 900 ? "-" : Math.round(tp) + "\u00B0C"), 500, 396, 20,
+                tp >= 100 ? 0xFFFF6B6B : (tp >= 85 ? 0xFFFFB04A : 0xFF55FF99), Paint.Align.LEFT, true);
         panel(c, 232, 416, 500, 214, 0xCC10163F, 0xFF4A55A0);
         if (active != null) {
             text(c, active.client + ": " + active.title, 252, 446, 22, 0xFFFFD84A, Paint.Align.LEFT, true);
-            req(c, "Skor >= " + active.minScore + "  (sekarang " + Model.perfScore(build) + ")", 252, 480, Model.metScore(build, active));
+            req(c, "Skor >= " + active.minScore + "  (sekarang " + Model.effScore(build) + ")", 252, 480, Model.metScore(build, active));
             req(c, "RAM >= " + active.minRam + " GB", 252, 510, Model.metRam(build, active));
             req(c, "SSD >= " + active.minSsd + " GB", 252, 540, Model.metSsd(build, active));
             req(c, active.needGpu ? "Kartu grafis terpasang" : "Kartu grafis (opsional)", 252, 570, Model.metGpu(build, active));
@@ -359,7 +380,7 @@ public class GameView extends View {
             panel(c, 764, y, 488, 58, q == selected ? 0xFF3B47B8 : 0xCC161C55, in ? 0xFF55FF99 : (fit ? 0xFF6C78D8 : 0xFFFF6B6B));
             text(c, q.name, 780, y + 26, 22, 0xFFFFFFFF, Paint.Align.LEFT, true);
             text(c, q.info() + (fit ? "" : "  (tidak cocok)"), 780, y + 48, 17, fit ? 0xFFB8C0E8 : 0xFFFF9B9B, Paint.Align.LEFT, false);
-            text(c, in ? "terpasang" : q.dur + "%", 1236, y + 36, 20, in ? 0xFF55FF99 : (q.dur < 30 ? 0xFFFF6B6B : 0xFFCCD4FF), Paint.Align.RIGHT, true);
+            text(c, in ? "terpasang" : q.dur + "%  debu " + q.dust + "%", 1236, y + 36, 20, in ? 0xFF55FF99 : (q.dur < 30 ? 0xFFFF6B6B : 0xFFCCD4FF), Paint.Align.RIGHT, true);
         }
         if (list.isEmpty()) text(c, "Kosong. Beli di TOKO.", 768, 160, 22, 0xFF9AA0B8, Paint.Align.LEFT, false);
         boolean inSel = selected != null && build.slot[tab] == selected;
@@ -426,7 +447,7 @@ public class GameView extends View {
         }
         text(c, "\"" + result.msg + "\"", W / 2f, 372, 22, 0xFFDDE4FF, Paint.Align.CENTER, false);
         text(c, "Bayaran: Rp " + fmt(result.payout), W / 2f, 432, 32, 0xFF7CFF9B, Paint.Align.CENTER, true);
-        text(c, "EXP +" + result.xp, W / 2f, 470, 24, 0xFF55C8FF, Paint.Align.CENTER, true);
+        text(c, "EXP +" + result.xp + "    Suhu " + Math.round(result.temp) + "\u00B0C", W / 2f, 470, 24, 0xFF55C8FF, Paint.Align.CENTER, true);
         if (!brokenNames.isEmpty()) {
             text(c, "Rusak: " + join(brokenNames), W / 2f, 510, 20, 0xFFFF6B6B, Paint.Align.CENTER, true);
         }
@@ -465,6 +486,10 @@ public class GameView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 pressed = hit(x, y);
+                if (screen == S_CLEAN && pressed == null) scrub(x, y);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (screen == S_CLEAN) scrub(x, y);
                 return true;
             case MotionEvent.ACTION_UP:
                 Btn b = hit(x, y);
@@ -498,7 +523,16 @@ public class GameView extends View {
         if (id == B_ORDERS) { screen = S_ORDERS; return; }
         if (id == B_SHOP) { screen = S_SHOP; tab = 0; selected = null; return; }
         if (id == B_BUILD) { screen = S_BUILD; tab = 0; selected = null; return; }
-        if (id == B_BACK) { screen = S_HUB; return; }
+        if (id == B_CLEAN) { screen = S_CLEAN; cleanPart = null; return; }
+        if (id == B_BACK) { screen = S_HUB; cleanPart = null; return; }
+        if (id == B_DONE) { finishClean(); return; }
+        if (id >= B_CPART && id < B_CPART + 8) {
+            ArrayList<Part> l = new ArrayList<Part>();
+            for (Part q : inv) if (q.dust > 0) l.add(q);
+            int i = id - B_CPART;
+            if (i < l.size()) startClean(l.get(i));
+            return;
+        }
         if (id >= B_TAB && id < B_TAB + Model.NCAT) { tab = id - B_TAB; selected = null; return; }
         if (id >= B_ROW && id < B_ROW + 10) {
             ArrayList<Part> l = invOf(tab);
@@ -552,6 +586,13 @@ public class GameView extends View {
         if (active == null) return;
         result = Model.evaluate(build, active);
         if (!result.ok) return;
+        testT = 0f;
+        testDone = false;
+        screen = S_TEST;
+    }
+
+    private void finishTest() {
+        testDone = true;
         money += result.payout;
         xp += result.xp;
         while (xp >= level * 100) {
@@ -566,5 +607,138 @@ public class GameView extends View {
         }
         save();
         screen = S_RESULT;
+    }
+
+    // --------------------------------------------------------- uji coba & bersih
+
+    private void drawTest(Canvas c) {
+        float u = Math.min(1f, testT / 4.0f);
+        float peak = Math.min(125f, result.temp);
+        float cur = 30f + (peak - 30f) * (1f - (1f - u) * (1f - u));
+        boolean gaming = active != null && active.needGpu;
+        panel(c, 230, 90, 820, 470, 0xFF0A0D26, result.crash && testT > 3f ? 0xFFFF6B6B : 0xFF33E0FF);
+        text(c, gaming ? "Menjalankan: Neon Racer (uji beban)" : "Menjalankan: Uji Beban Kantor", 270, 140, 28, 0xFFFFFFFF, Paint.Align.LEFT, true);
+        rf.set(270, 170, 270 + 520, 196);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF2A3070);
+        c.drawRoundRect(rf, 10, 10, p);
+        rf.set(270, 170, 270 + 520 * u, 196);
+        p.setColor(0xFF55C8FF);
+        c.drawRoundRect(rf, 10, 10, p);
+        // layar "game"
+        panel(c, 270, 220, 520, 300, 0xFF11163C, 0xFF4A55A0);
+        for (int i = 0; i < 6; i++) {
+            float yy = 250 + i * 40 + (time * 120f) % 40f;
+            if (yy > 505) continue;
+            p.setColor(0x6633E0FF);
+            c.drawRect(290, yy, 770, yy + 4, p);
+        }
+        if (result.throttle && !result.crash && testT > 2f) {
+            text(c, "THROTTLE: performa turun", 530, 380, 24, 0xFFFFB04A, Paint.Align.CENTER, true);
+        }
+        // pengukur suhu
+        text(c, "SUHU", 920, 140, 24, 0xFFB98CFF, Paint.Align.CENTER, true);
+        rf.set(890, 170, 950, 520);
+        p.setColor(0xFF2A3070);
+        c.drawRoundRect(rf, 14, 14, p);
+        float fr = Math.max(0f, Math.min(1f, (cur - 30f) / 95f));
+        rf.set(890, 520 - 350 * fr, 950, 520);
+        p.setColor(cur >= 100 ? 0xFFFF4B4B : (cur >= 85 ? 0xFFFFB04A : 0xFF55FF99));
+        c.drawRoundRect(rf, 14, 14, p);
+        text(c, Math.round(cur) + "\u00B0C", 920, 556, 30, 0xFFFFFFFF, Paint.Align.CENTER, true);
+        if (result.crash && testT > 3f) {
+            panel(c, 330, 300, 400, 130, 0xFFF2F2F2, 0xFFFF4B4B);
+            text(c, "Terjadi kesalahan kritis", 530, 345, 26, 0xFF222222, Paint.Align.CENTER, true);
+            text(c, "Sistem terlalu panas dan mati.", 530, 385, 20, 0xFF444444, Paint.Align.CENTER, false);
+        }
+    }
+
+    private void startClean(Part q) {
+        cleanPart = q;
+        cleanStart = q.dust;
+        int n = Math.max(1, q.dust / 6);
+        bx = new float[n];
+        by = new float[n];
+        br = new float[n];
+        bgone = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            bx[i] = 360 + rnd.nextFloat() * 560;
+            by[i] = 210 + rnd.nextFloat() * 290;
+            br[i] = 22 + rnd.nextFloat() * 20;
+        }
+        blobTotal = n;
+    }
+
+    private int blobsLeft() {
+        int k = 0;
+        for (boolean g : bgone) if (!g) k++;
+        return k;
+    }
+
+    private void finishClean() {
+        if (cleanPart != null) {
+            cleanPart.dust = Math.round(cleanStart * (blobsLeft() / (float) blobTotal));
+            save();
+        }
+        cleanPart = null;
+    }
+
+    private void scrub(float x, float y) {
+        if (cleanPart == null) return;
+        for (int i = 0; i < bx.length; i++) {
+            if (!bgone[i]) {
+                float dx = bx[i] - x, dy = by[i] - y;
+                if (dx * dx + dy * dy < (br[i] + 34) * (br[i] + 34)) bgone[i] = true;
+            }
+        }
+        if (blobsLeft() == 0) {
+            say(cleanPart.name + " bersih!");
+            finishClean();
+        }
+    }
+
+    private void drawClean(Canvas c) {
+        topBar(c);
+        if (cleanPart == null) {
+            text(c, "BERSIHKAN KOMPONEN", W / 2f, 100, 38, 0xFFFFFFFF, Paint.Align.CENTER, true);
+            ArrayList<Part> l = new ArrayList<Part>();
+            for (Part q : inv) if (q.dust > 0) l.add(q);
+            for (int i = 0; i < l.size() && i < 7; i++) {
+                Part q = l.get(i);
+                float y = 130 + i * 70;
+                Btn b = new Btn();
+                b.r = new RectF(240, y, 1040, y + 62);
+                b.id = B_CPART + i;
+                b.on = true;
+                btns.add(b);
+                panel(c, 240, y, 800, 62, 0xCC161C55, 0xFF6C78D8);
+                text(c, q.name + "  (" + Model.CAT_NAME[q.cat] + ")", 260, y + 38, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
+                rf.set(700, y + 20, 900, y + 40);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF2A3070);
+                c.drawRoundRect(rf, 8, 8, p);
+                rf.set(700, y + 20, 700 + 2f * q.dust, y + 40);
+                p.setColor(q.dust > 60 ? 0xFFFF6B6B : 0xFFFFB04A);
+                c.drawRoundRect(rf, 8, 8, p);
+                text(c, q.dust + "%", 1020, y + 40, 22, 0xFFFFFFFF, Paint.Align.RIGHT, true);
+            }
+            if (l.isEmpty()) text(c, "Semua komponen sudah bersih.", W / 2f, 300, 28, 0xFF9AA0B8, Paint.Align.CENTER, false);
+            button(c, 20, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
+        } else {
+            int left = blobsLeft();
+            int dustNow = Math.round(cleanStart * (left / (float) blobTotal));
+            panel(c, 300, 130, 680, 400, 0xFF1A1F55, 0xFF6C78D8);
+            text(c, cleanPart.name, W / 2f, 120, 30, 0xFFFFFFFF, Paint.Align.CENTER, true);
+            text(c, "Debu: " + dustNow + "%  - gosok dengan jari", W / 2f, 570, 26, 0xFFFFD84A, Paint.Align.CENTER, true);
+            p.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < bx.length; i++) {
+                if (bgone[i]) continue;
+                p.setColor(0xFF8A6A4A);
+                c.drawCircle(bx[i], by[i], br[i], p);
+                p.setColor(0xFFA88660);
+                c.drawCircle(bx[i] - 6, by[i] - 6, br[i] * 0.6f, p);
+            }
+            button(c, 500, 600, 280, 60, "SELESAI", B_DONE, true, 0xFF1FA85A);
+        }
     }
 }

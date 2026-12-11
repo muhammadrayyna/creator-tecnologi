@@ -6,8 +6,8 @@ import java.util.Random;
 
 /** Logika murni game (tanpa Android) supaya bisa diuji di JVM. */
 public class Model {
-    public static final int CASE = 0, MOBO = 1, CPU = 2, RAM = 3, GPU = 4, PSU = 5, SSD = 6, NCAT = 7;
-    public static final String[] CAT_NAME = {"Casing", "Motherboard", "CPU", "RAM", "GPU", "PSU", "SSD"};
+    public static final int CASE = 0, MOBO = 1, CPU = 2, RAM = 3, GPU = 4, PSU = 5, SSD = 6, COOL = 7, NCAT = 8;
+    public static final String[] CAT_NAME = {"Casing", "Motherboard", "CPU", "RAM", "GPU", "PSU", "SSD", "Cooler"};
     public static final int BASE_WATTS = 50;
 
     /**
@@ -22,6 +22,7 @@ public class Model {
         public String name, sock = "", ram = "";
         public int val, score, watts, price;
         public int dur = 100;
+        public int dust = 0;
 
         Part(int cat, String name, String sock, String ram, int val, int score, int watts, int price) {
             this.cat = cat; this.name = name; this.sock = sock; this.ram = ram;
@@ -30,7 +31,7 @@ public class Model {
 
         public Part copy() {
             Part p = new Part(cat, name, sock, ram, val, score, watts, price);
-            p.id = id; p.dur = dur;
+            p.id = id; p.dur = dur; p.dust = dust;
             return p;
         }
 
@@ -42,6 +43,7 @@ public class Model {
                 case RAM: return ram + " | " + val + " GB";
                 case GPU: return "skor " + score + " | " + watts + "W";
                 case PSU: return val + " W";
+                case COOL: return "pendingin " + val;
                 default: return val >= 1000 ? (val / 1000) + " TB" : val + " GB";
             }
         }
@@ -87,11 +89,15 @@ public class Model {
         add(SSD, "SSD 256GB", "", "", 256, 0, 0, 250);
         add(SSD, "SSD 512GB", "", "", 512, 0, 0, 400);
         add(SSD, "SSD 1TB", "", "", 1000, 0, 0, 700);
+
+        add(COOL, "Kipas Standar", "", "", 40, 0, 0, 120);
+        add(COOL, "Kipas Tower", "", "", 70, 0, 0, 300);
+        add(COOL, "Pendingin Cair", "", "", 100, 0, 0, 700);
     }
 
     public static List<Part> startingInventory() {
         List<Part> l = new ArrayList<Part>();
-        int[] ids = {0, 3, 6, 10, 11, 17, 21};
+        int[] ids = {0, 3, 6, 10, 11, 17, 21, 25};
         for (int i : ids) l.add(CATALOG.get(i).copy());
         return l;
     }
@@ -119,7 +125,7 @@ public class Model {
     /** Daftar masalah yang membuat PC tidak bisa menyala. Kosong = aman. */
     public static List<String> issues(Build b) {
         List<String> r = new ArrayList<String>();
-        int[] need = {CASE, MOBO, CPU, RAM, PSU, SSD};
+        int[] need = {CASE, MOBO, CPU, RAM, PSU, SSD, COOL};
         for (int c : need) {
             if (b.slot[c] == null) r.add("Belum ada " + CAT_NAME[c]);
         }
@@ -190,7 +196,23 @@ public class Model {
         return o;
     }
 
-    public static boolean metScore(Build b, Order o) { return perfScore(b) >= o.minScore; }
+    /** Suhu puncak saat beban penuh. Debu pada cooler dan CPU mengurangi pendinginan. */
+    public static float temp(Build b) {
+        Part c = b.slot[COOL];
+        if (c == null) return 999f;
+        float d = c.dust;
+        if (b.slot[CPU] != null) d = (d + b.slot[CPU].dust) / 2f;
+        float eff = c.val * (1f - d / 200f);
+        return 30f + totalWatts(b) * 15f / eff;
+    }
+
+    public static boolean throttled(Build b) { return temp(b) >= 85f; }
+
+    public static int effScore(Build b) {
+        return throttled(b) ? Math.round(perfScore(b) * 0.8f) : perfScore(b);
+    }
+
+    public static boolean metScore(Build b, Order o) { return effScore(b) >= o.minScore; }
     public static boolean metRam(Build b, Order o) { return b.slot[RAM] != null && b.slot[RAM].val >= o.minRam; }
     public static boolean metSsd(Build b, Order o) { return b.slot[SSD] != null && b.slot[SSD].val >= o.minSsd; }
     public static boolean metGpu(Build b, Order o) { return !o.needGpu || b.slot[GPU] != null; }
@@ -198,6 +220,8 @@ public class Model {
     public static class Result {
         public boolean ok;
         public int met, total, stars, payout, xp;
+        public float temp;
+        public boolean crash, throttle;
         public String msg;
     }
 
@@ -209,6 +233,17 @@ public class Model {
             return r;
         }
         r.ok = true;
+        r.temp = temp(b);
+        r.throttle = r.temp >= 85f;
+        if (r.temp >= 100f) {
+            r.crash = true;
+            r.total = 4;
+            r.stars = 0;
+            r.payout = 0;
+            r.xp = 5;
+            r.msg = "Error kritis! PC terlalu panas.";
+            return r;
+        }
         r.total = 4;
         if (metScore(b, o)) r.met++;
         if (metRam(b, o)) r.met++;
@@ -224,7 +259,7 @@ public class Model {
             r.msg = r.stars >= 5 ? "Sempurna! Terima kasih banyak." : "Sesuai pesananku, mantap.";
         } else {
             r.stars = Math.max(1, (3 * r.met) / r.total);
-            r.msg = "Spesifikasinya kurang dari yang kuminta...";
+            r.msg = r.throttle ? "PC-nya panas dan jadi lambat..." : "Spesifikasinya kurang dari yang kuminta...";
         }
         r.payout = o.reward * (5 + r.stars) / 10;
         r.xp = 20 + 10 * r.stars;
@@ -238,6 +273,7 @@ public class Model {
             Part p = b.slot[i];
             if (p == null) continue;
             p.dur -= 6 + rnd.nextInt(9);
+            p.dust = Math.min(100, p.dust + 8 + rnd.nextInt(11));
             if (p.dur <= 0) { p.dur = 0; broken.add(p); }
         }
         return broken;
