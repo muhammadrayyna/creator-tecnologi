@@ -27,7 +27,7 @@ public class GameView extends View {
     static final int W = 1280, H = 720;
     static final int S_HUB = 0, S_ORDERS = 1, S_BUILD = 2, S_SHOP = 3, S_RESULT = 4, S_CLEAN = 5, S_TEST = 6, S_APPS = 7, S_DESK = 8;
 
-    static final int B_ORDERS = 1, B_SHOP = 2, B_BUILD = 3, B_CLEAN = 4, B_MYPC = 5, B_APPS = 6, B_BACK2 = 7, B_MON = 8, B_BACK3 = 9, B_OS = 110, B_ICON = 120, B_APPBUY = 90, B_APPA = 100, B_CPART = 70, B_DONE = 85, B_TAB = 10, B_ACT = 20, B_SEND = 21, B_BACK = 22,
+    static final int B_ORDERS = 1, B_SHOP = 2, B_BUILD = 3, B_CLEAN = 4, B_MYPC = 5, B_APPS = 6, B_BACK2 = 7, B_MON = 8, B_BACK3 = 9, B_PWR = 200, B_OS = 110, B_ICON = 120, B_APPBUY = 90, B_APPA = 100, B_CPART = 70, B_DONE = 85, B_TAB = 10, B_ACT = 20, B_SEND = 21, B_BACK = 22,
             B_ROW = 30, B_ACCEPT = 40, B_BUY = 50, B_OK = 60;
 
     private static class Btn {
@@ -64,6 +64,9 @@ public class GameView extends View {
     private int appsOwned = 0;
     private int osIdx = -1, osBusy = -1;
     private float osT = 0f;
+    private boolean minePower = false, orderPower = false, deskMine = true, osBusyMine = true;
+    private float bootMine = -1f, bootOrder = -1f;
+    private int orderOs = -1;
     static final String[] OS_NAME = {"Jendela 11", "Penguin OS", "Jendela 10"};
     static final int[] OS_PRICE = {350, 50, 100}, OS_RAM = {8, 4, 4}, OS_SSD = {256, 120, 120};
     private float market = 100f, units = 0f, stockT = 0f, mineAcc = 0f, dustT = 0f, saveT = 0f;
@@ -100,7 +103,7 @@ public class GameView extends View {
         StringBuilder mb = new StringBuilder();
         for (int i = 0; i < Model.NCAT; i++) mb.append(mine.slot[i] == null ? -1 : inv.indexOf(mine.slot[i])).append(',');
         e.putString("mine", mb.toString());
-        e.putInt("os", osIdx).putInt("apps", appsOwned).putFloat("market", market).putFloat("units", units).putFloat("macc", mineAcc);
+        e.putBoolean("mpow", minePower).putInt("os", osIdx).putInt("apps", appsOwned).putFloat("market", market).putFloat("units", units).putFloat("macc", mineAcc);
         e.putLong("wall", System.currentTimeMillis());
         e.apply();
     }
@@ -129,6 +132,7 @@ public class GameView extends View {
             if (!hasCool) inv.add(Model.CATALOG.get(25).copy());
             appsOwned = sp.getInt("apps", 0);
             osIdx = sp.getInt("os", -1);
+            minePower = sp.getBoolean("mpow", false);
             market = sp.getFloat("market", 100f);
             units = sp.getFloat("units", 0f);
             mineAcc = sp.getFloat("macc", 0f);
@@ -162,18 +166,28 @@ public class GameView extends View {
     }
 
     private boolean pcOn() {
-        return osIdx >= 0 && Model.issues(mine).isEmpty();
+        return minePower && osIdx >= 0 && Model.issues(mine).isEmpty();
     }
 
     private void tick(float dt) {
         boolean on = pcOn();
+        if (minePower && !Model.issues(mine).isEmpty()) minePower = false;
+        if (orderPower && !Model.issues(build).isEmpty()) orderPower = false;
+        if (bootMine >= 0f) {
+            bootMine += dt;
+            if (bootMine >= 2f) { bootMine = -1f; minePower = true; save(); }
+        }
+        if (bootOrder >= 0f) {
+            bootOrder += dt;
+            if (bootOrder >= 2f) { bootOrder = -1f; orderPower = true; }
+        }
         if (osBusy >= 0) {
             osT += dt;
             if (osT >= 3.5f) {
-                osIdx = osBusy;
+                if (osBusyMine) osIdx = osBusy; else orderOs = osBusy;
+                say(OS_NAME[osBusy] + " terpasang");
                 osBusy = -1;
                 save();
-                say(OS_NAME[osIdx] + " terpasang");
             }
         }
         stockT += dt;
@@ -213,14 +227,20 @@ public class GameView extends View {
     }
 
     private void refreshOffers() {
-        for (int i = 0; i < offers.length; i++) offers[i] = Model.makeOrder(rnd, level);
+        for (int i = 0; i < offers.length; i++) {
+            Order o = Model.makeOrder(rnd, level);
+            ArrayList<Integer> ok = new ArrayList<Integer>();
+            for (int k = 0; k < 3; k++) if (OS_RAM[k] <= o.minRam && OS_SSD[k] <= o.minSsd) ok.add(k);
+            o.os = ok.get(rnd.nextInt(ok.size()));
+            offers[i] = o;
+        }
     }
 
     public boolean onBack() {
         if (screen == S_HUB) return false;
         if (screen == S_RESULT || screen == S_TEST) return true;
         if (screen == S_APPS) { screen = S_DESK; return true; }
-        if (screen == S_DESK) { screen = S_BUILD; return true; }
+        if (screen == S_DESK) { screen = S_BUILD; mineMode = deskMine; return true; }
         if (screen == S_CLEAN && cleanPart != null) { finishClean(); return true; }
         screen = S_HUB;
         return true;
@@ -370,7 +390,7 @@ public class GameView extends View {
         // meja
         isoBox(c, 780, 420, 90, 44, 64, 0xFFC08A52, 0xFF8F6338, 0xFF74502D);
         // PC dan monitor
-        boolean glow = active != null;
+        boolean glow = minePower;
         isoBox(c, 735, 350, 18, 9, 54, 0xFFDDE4F0, 0xFFB0BACC, 0xFF8E99AF);
         p.setColor(glow ? 0xFF33E0FF : 0xFF556080);
         c.drawRect(742, 300, 748, 335, p);
@@ -419,6 +439,7 @@ public class GameView extends View {
             text(c, "RAM >= " + o.minRam + " GB", x + 20, y + 196, 22, 0xFFDDE4FF, Paint.Align.LEFT, false);
             text(c, "SSD >= " + (o.minSsd >= 1000 ? "1 TB" : o.minSsd + " GB"), x + 20, y + 228, 22, 0xFFDDE4FF, Paint.Align.LEFT, false);
             text(c, o.needGpu ? "Wajib kartu grafis" : "Tanpa kartu grafis", x + 20, y + 260, 22, 0xFFDDE4FF, Paint.Align.LEFT, false);
+            text(c, "OS: " + OS_NAME[o.os], x + 20, y + 292, 22, 0xFFDDE4FF, Paint.Align.LEFT, false);
             text(c, "Hadiah", x + 20, y + 330, 18, 0xFF9AA0B8, Paint.Align.LEFT, false);
             text(c, "Rp " + fmt(o.reward), x + 20, y + 366, 30, 0xFF7CFF9B, Paint.Align.LEFT, true);
             button(c, x + 20, y + 380, 320, 46, active == null ? "TERIMA" : "SUDAH ADA ORDER", B_ACCEPT + i, active == null, 0xFF1FA85A);
@@ -474,14 +495,15 @@ public class GameView extends View {
             text(c, "di sini tidak bisa dipakai untuk order.", 252, 556, 18, 0xFF9AA0B8, Paint.Align.LEFT, false);
         } else if (active != null) {
             text(c, active.client + ": " + active.title, 252, 446, 22, 0xFFFFD84A, Paint.Align.LEFT, true);
-            req(c, "Skor >= " + active.minScore + "  (sekarang " + Model.effScore(bd) + ")", 252, 480, Model.metScore(bd, active));
-            req(c, "RAM >= " + active.minRam + " GB", 252, 510, Model.metRam(bd, active));
-            req(c, "SSD >= " + active.minSsd + " GB", 252, 540, Model.metSsd(bd, active));
-            req(c, active.needGpu ? "Kartu grafis terpasang" : "Kartu grafis (opsional)", 252, 570, Model.metGpu(bd, active));
+            req(c, "Skor >= " + active.minScore + "  (sekarang " + Model.effScore(bd) + ")", 252, 474, Model.metScore(bd, active));
+            req(c, "RAM >= " + active.minRam + " GB", 252, 502, Model.metRam(bd, active));
+            req(c, "SSD >= " + active.minSsd + " GB", 252, 530, Model.metSsd(bd, active));
+            req(c, active.needGpu ? "Kartu grafis terpasang" : "Kartu grafis (opsional)", 252, 558, Model.metGpu(bd, active));
+            req(c, "OS: " + OS_NAME[active.os] + (orderOs == active.os ? "" : " (belum)"), 252, 586, orderOs == active.os);
         }
         List<String> iss = Model.issues(bd);
-        if (!iss.isEmpty()) text(c, iss.get(0), 252, 612, 20, 0xFFFF9B6B, Paint.Align.LEFT, true);
-        else text(c, "PC siap dinyalakan", 252, 612, 20, 0xFF55FF99, Paint.Align.LEFT, true);
+        if (!iss.isEmpty()) text(c, iss.get(0), 252, 618, 20, 0xFFFF9B6B, Paint.Align.LEFT, true);
+        else text(c, (mineMode ? minePower : orderPower) ? "PC menyala" : "PC siap dinyalakan", 252, 618, 20, 0xFF55FF99, Paint.Align.LEFT, true);
 
         // kanan: inventori kategori
         panel(c, 748, 74, 520, 556, 0xCC10163F, 0xFF4A55A0);
@@ -505,9 +527,12 @@ public class GameView extends View {
         }
         if (list.isEmpty()) text(c, "Kosong. Beli di TOKO.", 768, 160, 22, 0xFF9AA0B8, Paint.Align.LEFT, false);
         boolean inSel = selected != null && bd.slot[tab] == selected;
-        button(c, 764, 530, 240, 84, inSel ? "LEPAS" : "PASANG", B_ACT, selected != null && selected.cat == tab, 0xFF2B7BFF);
-        if (mineMode) button(c, 1012, 530, 240, 84, "MONITOR", B_MON, iss.isEmpty(), 0xFFB5367A);
-        else button(c, 1012, 530, 240, 84, "KIRIM PC", B_SEND, iss.isEmpty() && active != null, 0xFF1FA85A);
+        boolean pwOn = mineMode ? minePower : orderPower;
+        boolean booting = (mineMode ? bootMine : bootOrder) >= 0f;
+        button(c, 764, 520, 240, 48, inSel ? "LEPAS" : "PASANG", B_ACT, selected != null && selected.cat == tab, 0xFF2B7BFF);
+        button(c, 1012, 520, 240, 48, pwOn || booting ? "MATIKAN PC" : "NYALAKAN PC", B_PWR, iss.isEmpty(), pwOn || booting ? 0xFFC0392B : 0xFF1FA85A);
+        button(c, 764, 576, 240, 48, "MONITOR", B_MON, iss.isEmpty(), 0xFFB5367A);
+        if (!mineMode) button(c, 1012, 576, 240, 48, "KIRIM PC", B_SEND, iss.isEmpty() && active != null, 0xFF1FA85A);
         button(c, 232, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
     }
 
@@ -653,16 +678,20 @@ public class GameView extends View {
         if (id == B_SHOP) { screen = S_SHOP; tab = 0; selected = null; return; }
         if (id == B_BUILD) { mineMode = false; screen = S_BUILD; tab = 0; selected = null; return; }
         if (id == B_MYPC) { mineMode = true; screen = S_BUILD; tab = 0; selected = null; return; }
-        if (id == B_MON) { screen = S_DESK; return; }
+        if (id == B_MON) { deskMine = screen == S_HUB ? true : mineMode; screen = S_DESK; return; }
+        if (id == B_PWR) { togglePower(screen == S_DESK ? deskMine : mineMode); return; }
         if (id == B_APPS) { screen = S_APPS; return; }
         if (id == B_BACK2) { screen = S_DESK; return; }
-        if (id == B_BACK3) { screen = S_BUILD; mineMode = true; return; }
+        if (id == B_BACK3) { screen = S_BUILD; mineMode = deskMine; return; }
         if (id >= B_OS && id < B_OS + 3) {
             int i = id - B_OS;
-            Part rm = mine.slot[Model.RAM], sd = mine.slot[Model.SSD];
-            if (osBusy < 0 && money >= OS_PRICE[i] && rm != null && sd != null && rm.val >= OS_RAM[i] && sd.val >= OS_SSD[i]) {
-                money -= OS_PRICE[i];
+            Build db = deskMine ? mine : build;
+            Part rm = db.slot[Model.RAM], sd = db.slot[Model.SSD];
+            int cost = deskMine ? OS_PRICE[i] : 0;
+            if (osBusy < 0 && money >= cost && rm != null && sd != null && rm.val >= OS_RAM[i] && sd.val >= OS_SSD[i]) {
+                money -= cost;
                 osBusy = i;
+                osBusyMine = deskMine;
                 osT = 0f;
                 save();
             } else {
@@ -672,6 +701,7 @@ public class GameView extends View {
         }
         if (id >= B_ICON && id < B_ICON + 3) {
             int i = id - B_ICON;
+            if (!deskMine) return;
             if ((appsOwned & (1 << i)) != 0) screen = S_APPS;
             else if (money >= APP_PRICE[i]) {
                 money -= APP_PRICE[i];
@@ -727,6 +757,10 @@ public class GameView extends View {
             if (active == null) {
                 active = offers[id - B_ACCEPT];
                 build = new Build();
+                orderOs = -1;
+                orderPower = false;
+                bootOrder = -1f;
+                if (osBusy >= 0 && !osBusyMine) osBusy = -1;
                 screen = S_HUB;
                 say("Order diterima dari " + active.client);
             }
@@ -751,6 +785,10 @@ public class GameView extends View {
             screen = S_HUB;
             active = null;
             build = new Build();
+            orderOs = -1;
+            orderPower = false;
+            bootOrder = -1f;
+            if (osBusy >= 0 && !osBusyMine) osBusy = -1;
             selected = null;
             refreshOffers();
         }
@@ -758,6 +796,8 @@ public class GameView extends View {
 
     private void sendPc() {
         if (active == null) return;
+        if (!orderPower) { say("Nyalakan PC klien dulu"); return; }
+        if (orderOs != active.os) { say("Pasang " + OS_NAME[active.os] + " lewat MONITOR"); return; }
         result = Model.evaluate(build, active);
         if (!result.ok) return;
         testT = 0f;
@@ -1010,16 +1050,46 @@ public class GameView extends View {
         button(c, 20, 640, 160, 56, "KEMBALI", B_BACK2, true, 0xFF4A55A0);
     }
 
+    private void togglePower(boolean m) {
+        boolean pw = m ? minePower : orderPower;
+        float bt = m ? bootMine : bootOrder;
+        Build tb = m ? mine : build;
+        if (pw || bt >= 0f) {
+            if (m) { minePower = false; bootMine = -1f; } else { orderPower = false; bootOrder = -1f; }
+            if (osBusy >= 0 && osBusyMine == m) osBusy = -1;
+            save();
+            return;
+        }
+        if (!Model.issues(tb).isEmpty()) { say(Model.issues(tb).get(0)); return; }
+        if (m) bootMine = 0f; else bootOrder = 0f;
+    }
+
     private void drawDesk(Canvas c) {
         topBar(c);
+        boolean m = deskMine;
+        Build db = m ? mine : build;
+        boolean pw = m ? minePower : orderPower;
+        float bt = m ? bootMine : bootOrder;
+        int os = m ? osIdx : orderOs;
+        text(c, m ? "MONITOR PC SAYA" : "MONITOR PC KLIEN", 700, 44, 26, m ? 0xFFFF7BC0 : 0xFFB98CFF, Paint.Align.LEFT, true);
         panel(c, 120, 70, 1040, 560, 0xFF0B0E26, 0xFF33E0FF);
         float sx = 150, sy = 100, sw = 980, sh = 440;
-        boolean on = Model.issues(mine).isEmpty();
-        if (!on) {
+        if (bt >= 0f) {
             p.setColor(0xFF000000);
             c.drawRect(sx, sy, sx + sw, sy + sh, p);
-            text(c, "PC Saya belum menyala", 640, 320, 30, 0xFFFF9B6B, Paint.Align.CENTER, true);
-        } else if (osBusy >= 0) {
+            text(c, "BOOT", 640, 280, 44, 0xFFFFFFFF, Paint.Align.CENTER, true);
+            rf.set(540, 320, 740, 336);
+            p.setColor(0xFF2A3070);
+            c.drawRoundRect(rf, 8, 8, p);
+            rf.set(540, 320, 540 + 200 * Math.min(1f, bt / 2f), 336);
+            p.setColor(0xFF55C8FF);
+            c.drawRoundRect(rf, 8, 8, p);
+        } else if (!pw) {
+            p.setColor(0xFF000000);
+            c.drawRect(sx, sy, sx + sw, sy + sh, p);
+            text(c, "PC mati", 640, 310, 30, 0xFF667090, Paint.Align.CENTER, true);
+            text(c, "Tekan NYALAKAN untuk menghidupkan", 640, 350, 20, 0xFF667090, Paint.Align.CENTER, false);
+        } else if (osBusy >= 0 && osBusyMine == m) {
             p.setColor(0xFF10204F);
             c.drawRect(sx, sy, sx + sw, sy + sh, p);
             text(c, "Memasang " + OS_NAME[osBusy] + "...", 640, 250, 32, 0xFFFFFFFF, Paint.Align.CENTER, true);
@@ -1031,45 +1101,64 @@ public class GameView extends View {
             rf.set(440, 320, 440 + 400 * Math.min(1f, osT / 3.5f), 346);
             p.setColor(0xFF55C8FF);
             c.drawRoundRect(rf, 10, 10, p);
-        } else if (osIdx < 0) {
+        } else if (os < 0) {
             p.setColor(0xFF10204F);
             c.drawRect(sx, sy, sx + sw, sy + sh, p);
             text(c, "PILIH SISTEM OPERASI", 640, 150, 34, 0xFFFFFFFF, Paint.Align.CENTER, true);
-            Part rm = mine.slot[Model.RAM], sd = mine.slot[Model.SSD];
+            if (!m && active != null) text(c, "Klien meminta: " + OS_NAME[active.os], 640, 178, 20, 0xFFFFD84A, Paint.Align.CENTER, true);
+            Part rm = db.slot[Model.RAM], sd = db.slot[Model.SSD];
             for (int i = 0; i < 3; i++) {
                 float x = 190 + i * 300;
                 boolean ok = rm != null && sd != null && rm.val >= OS_RAM[i] && sd.val >= OS_SSD[i];
+                int cost = m ? OS_PRICE[i] : 0;
                 panel(c, x, 190, 270, 300, 0xFF182464, ok ? 0xFF6C78D8 : 0xFFFF6B6B);
                 text(c, OS_NAME[i], x + 135, 240, 28, 0xFFFFFFFF, Paint.Align.CENTER, true);
                 text(c, "RAM >= " + OS_RAM[i] + " GB", x + 135, 290, 20, ok ? 0xFFB8C0E8 : 0xFFFF9B9B, Paint.Align.CENTER, false);
                 text(c, "SSD >= " + OS_SSD[i] + " GB", x + 135, 318, 20, ok ? 0xFFB8C0E8 : 0xFFFF9B9B, Paint.Align.CENTER, false);
-                text(c, "Rp " + fmt(OS_PRICE[i]), x + 135, 370, 26, 0xFF7CFF9B, Paint.Align.CENTER, true);
-                button(c, x + 25, 410, 220, 54, "PASANG", B_OS + i, ok && money >= OS_PRICE[i], 0xFF2B7BFF);
+                text(c, m ? "Rp " + fmt(cost) : "Gratis", x + 135, 370, 26, 0xFF7CFF9B, Paint.Align.CENTER, true);
+                button(c, x + 25, 410, 220, 54, "PASANG", B_OS + i, ok && money >= cost, 0xFF2B7BFF);
             }
         } else {
             p.setShader(new LinearGradient(sx, sy, sx + sw, sy + sh, 0xFF1B3A9A, 0xFF7A3CFF, Shader.TileMode.CLAMP));
             c.drawRect(sx, sy, sx + sw, sy + sh, p);
             p.setShader(null);
-            for (int i = 0; i < 3; i++) {
-                float x = sx + 30 + i * 150, y = sy + 30;
-                boolean own = (appsOwned & (1 << i)) != 0;
-                Btn b = new Btn();
-                b.r = new RectF(x, y, x + 130, y + 140);
-                b.id = B_ICON + i;
-                b.on = true;
-                btns.add(b);
-                boolean down = pressed != null && pressed.id == b.id;
-                panel(c, x + 15, y, 100, 100, own ? (i == 0 ? 0xFF1FA85A : i == 1 ? 0xFFE0A02C : 0xFF2B7BFF) : 0xFF555A7A, down ? 0xFFFFFFFF : 0xFFCCD4FF);
-                text(c, i == 0 ? "$" : i == 1 ? "#" : "W", x + 65, y + 68, 54, 0xFFFFFFFF, Paint.Align.CENTER, true);
-                text(c, APP_NAME[i], x + 65, y + 124, 16, 0xFFFFFFFF, Paint.Align.CENTER, true);
-                if (!own) text(c, "Rp " + fmt(APP_PRICE[i]), x + 65, y + 142, 15, 0xFFFFD84A, Paint.Align.CENTER, true);
+            if (m) {
+                for (int i = 0; i < 3; i++) {
+                    float x = sx + 30 + i * 150, y = sy + 30;
+                    boolean own = (appsOwned & (1 << i)) != 0;
+                    Btn b = new Btn();
+                    b.r = new RectF(x, y, x + 130, y + 140);
+                    b.id = B_ICON + i;
+                    b.on = true;
+                    btns.add(b);
+                    boolean down = pressed != null && pressed.id == b.id;
+                    panel(c, x + 15, y, 100, 100, own ? (i == 0 ? 0xFF1FA85A : i == 1 ? 0xFFE0A02C : 0xFF2B7BFF) : 0xFF555A7A, down ? 0xFFFFFFFF : 0xFFCCD4FF);
+                    text(c, i == 0 ? "$" : i == 1 ? "#" : "W", x + 65, y + 68, 54, 0xFFFFFFFF, Paint.Align.CENTER, true);
+                    text(c, APP_NAME[i], x + 65, y + 124, 16, 0xFFFFFFFF, Paint.Align.CENTER, true);
+                    if (!own) text(c, "Rp " + fmt(APP_PRICE[i]), x + 65, y + 142, 15, 0xFFFFD84A, Paint.Align.CENTER, true);
+                }
+            } else if (active != null) {
+                panel(c, 330, 140, 480, 300, 0xEEF4F6FF, 0xFF2B7BFF);
+                text(c, "Pesanan " + active.client, 354, 180, 26, 0xFF222222, Paint.Align.LEFT, true);
+                text(c, active.title, 354, 210, 20, 0xFF444444, Paint.Align.LEFT, false);
+                req2(c, "Skor " + Model.effScore(db) + " / " + active.minScore, 354, 260, Model.metScore(db, active));
+                req2(c, "RAM " + (db.slot[Model.RAM] == null ? 0 : db.slot[Model.RAM].val) + " / " + active.minRam + " GB", 354, 295, Model.metRam(db, active));
+                req2(c, "SSD " + (db.slot[Model.SSD] == null ? 0 : db.slot[Model.SSD].val) + " / " + active.minSsd + " GB", 354, 330, Model.metSsd(db, active));
+                req2(c, active.needGpu ? "Kartu grafis" : "Tanpa kartu grafis", 354, 365, Model.metGpu(db, active));
+                req2(c, "OS " + OS_NAME[active.os], 354, 400, orderOs == active.os);
             }
-            // bilah tugas
             p.setColor(0xCC0B0E26);
             c.drawRect(sx, sy + sh - 44, sx + sw, sy + sh, p);
-            text(c, OS_NAME[osIdx], sx + 20, sy + sh - 14, 20, 0xFFFFFFFF, Paint.Align.LEFT, true);
-            text(c, Math.round(Model.temp(mine)) + "\u00B0C", sx + sw - 20, sy + sh - 14, 20, 0xFF55FF99, Paint.Align.RIGHT, true);
+            text(c, OS_NAME[os], sx + 20, sy + sh - 14, 20, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            text(c, Math.round(Model.temp(db)) + "\u00B0C", sx + sw - 20, sy + sh - 14, 20, 0xFF55FF99, Paint.Align.RIGHT, true);
         }
         button(c, 20, 640, 160, 56, "KELUAR", B_BACK3, true, 0xFF4A55A0);
+        boolean on = pw || bt >= 0f;
+        button(c, 200, 640, 200, 56, on ? "MATIKAN" : "NYALAKAN", B_PWR, on || Model.issues(db).isEmpty(), on ? 0xFFC0392B : 0xFF1FA85A);
+    }
+
+    private void req2(Canvas c, String s, float x, float y, boolean ok) {
+        text(c, ok ? "[v]" : "[ ]", x, y, 22, ok ? 0xFF1FA85A : 0xFFC0392B, Paint.Align.LEFT, true);
+        text(c, s, x + 46, y, 22, 0xFF222222, Paint.Align.LEFT, false);
     }
 }

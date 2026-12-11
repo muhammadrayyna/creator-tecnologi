@@ -166,7 +166,7 @@ public class Model {
 
     public static class Order {
         public String client, title, text;
-        public int minScore, minRam, minSsd, reward;
+        public int minScore, minRam, minSsd, reward, os;
         public boolean needGpu;
     }
 
