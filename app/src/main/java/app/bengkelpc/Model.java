@@ -266,6 +266,33 @@ public class Model {
         return r;
     }
 
+    // ---- reputasi dan komplain ----
+    public static int repDelta(int stars) {
+        switch (stars) {
+            case 5: return 6;
+            case 4: return 3;
+            case 3: return 1;
+            case 2: return -4;
+            case 1: return -8;
+            default: return -12;
+        }
+    }
+
+    /** Pengali bayaran dari reputasi 0..100 (50 = normal). */
+    public static float repMult(int rep) { return 0.9f + rep / 500f; }
+
+    /** Denda bila klien komplain (bintang 2 ke bawah). */
+    public static int fine(Order o, Result r) { return r.stars <= 2 ? o.reward / 5 : 0; }
+
+    static final String[] COMPLAINTS = {
+        "Aku kecewa, PC-nya tidak seperti yang dijanjikan.",
+        "Ini lambat sekali. Aku minta ganti rugi.",
+        "Kualitas begini? Aku akan beri ulasan jelek.",
+        "PC-nya bermasalah terus. Tolong lebih teliti lain kali."
+    };
+
+    public static String complaint(Random rnd) { return COMPLAINTS[rnd.nextInt(COMPLAINTS.length)]; }
+
     /** Keausan setelah pekerjaan; mengembalikan komponen yang rusak (durabilitas habis). */
     public static List<Part> applyWear(Build b, Random rnd) {
         List<Part> broken = new ArrayList<Part>();

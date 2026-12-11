@@ -80,6 +80,8 @@ public class GameView extends View {
     static final String[] JOB_NAME = {"Ketik naskah", "Desain logo", "Render video"};
     static final int[] JOB_SCORE = {20, 60, 110}, JOB_RAM = {4, 8, 16}, JOB_PAY = {200, 600, 1400};
     static final float[] JOB_T = {15f, 25f, 40f};
+    private int reputation = 50, lastRepDelta = 0, lastFine = 0;
+    private String complaintMsg = null;
     private float testT = 0f;
     private boolean testDone = false;
     private Part cleanPart;
@@ -105,7 +107,7 @@ public class GameView extends View {
         StringBuilder mb = new StringBuilder();
         for (int i = 0; i < Model.NCAT; i++) mb.append(mine.slot[i] == null ? -1 : inv.indexOf(mine.slot[i])).append(',');
         e.putString("mine", mb.toString());
-        e.putBoolean("mmon", mineMon).putBoolean("mpow", minePower).putInt("os", osIdx).putInt("apps", appsOwned).putFloat("market", market).putFloat("units", units).putFloat("macc", mineAcc);
+        e.putInt("rep", reputation).putBoolean("mmon", mineMon).putBoolean("mpow", minePower).putInt("os", osIdx).putInt("apps", appsOwned).putFloat("market", market).putFloat("units", units).putFloat("macc", mineAcc);
         e.putLong("wall", System.currentTimeMillis());
         e.apply();
     }
@@ -136,6 +138,7 @@ public class GameView extends View {
             osIdx = sp.getInt("os", -1);
             minePower = sp.getBoolean("mpow", false);
             mineMon = sp.getBoolean("mmon", false);
+            reputation = sp.getInt("rep", 50);
             market = sp.getFloat("market", 100f);
             units = sp.getFloat("units", 0f);
             mineAcc = sp.getFloat("macc", 0f);
@@ -378,6 +381,8 @@ public class GameView extends View {
         p.setColor(0xFF55C8FF);
         c.drawRoundRect(rf, 8, 8, p);
         text(c, xp + "/" + need, 262, 41, 18, 0xFFCCD4FF, Paint.Align.LEFT, false);
+        panel(c, 650, 12, 150, 44, 0xAA10163F, 0xFF4A55A0);
+        text(c, "Rep " + reputation, 668, 43, 24, reputation >= 50 ? 0xFF55C8FF : 0xFFFFB04A, Paint.Align.LEFT, true);
         panel(c, 390, 12, 250, 44, 0xAA10163F, 0xFF4A55A0);
         text(c, "Rp " + fmt(money), 410, 43, 26, 0xFF7CFF9B, Paint.Align.LEFT, true);
     }
@@ -702,11 +707,12 @@ public class GameView extends View {
             float cx = 440 + i * 100, cy = 290;
             starShape(c, cx, cy, 38, i < result.stars ? 0xFFFFD84A : 0xFF3A3F55);
         }
-        text(c, "\"" + result.msg + "\"", W / 2f, 372, 22, 0xFFDDE4FF, Paint.Align.CENTER, false);
-        text(c, "Bayaran: Rp " + fmt(result.payout), W / 2f, 432, 32, 0xFF7CFF9B, Paint.Align.CENTER, true);
-        text(c, "EXP +" + result.xp + "    Suhu " + Math.round(result.temp) + "\u00B0C", W / 2f, 470, 24, 0xFF55C8FF, Paint.Align.CENTER, true);
+        text(c, "\"" + (complaintMsg != null ? complaintMsg : result.msg) + "\"", W / 2f, 372, 20, complaintMsg != null ? 0xFFFF9B6B : 0xFFDDE4FF, Paint.Align.CENTER, false);
+        text(c, "Bayaran: Rp " + fmt(result.payout), W / 2f, 412, 32, 0xFF7CFF9B, Paint.Align.CENTER, true);
+        text(c, "EXP +" + result.xp + "    Suhu " + Math.round(result.temp) + "\u00B0C", W / 2f, 444, 22, 0xFF55C8FF, Paint.Align.CENTER, true);
+        text(c, "Reputasi " + (lastRepDelta >= 0 ? "+" : "") + lastRepDelta + " (" + reputation + ")" + (lastFine > 0 ? "    Denda Rp " + fmt(lastFine) : ""), W / 2f, 476, 22, lastRepDelta >= 0 ? 0xFF7CFF9B : 0xFFFF6B6B, Paint.Align.CENTER, true);
         if (!brokenNames.isEmpty()) {
-            text(c, "Rusak: " + join(brokenNames), W / 2f, 510, 20, 0xFFFF6B6B, Paint.Align.CENTER, true);
+            text(c, "Rusak: " + join(brokenNames), W / 2f, 508, 20, 0xFFFF6B6B, Paint.Align.CENTER, true);
         }
         button(c, 520, 530, 240, 52, "OK", B_OK, true, 0xFF1FA85A);
     }
@@ -915,7 +921,12 @@ public class GameView extends View {
 
     private void finishTest() {
         testDone = true;
-        money += result.payout;
+        result.payout = Math.round(result.payout * Model.repMult(reputation));
+        lastFine = Math.min(money + result.payout, Model.fine(active, result));
+        complaintMsg = lastFine > 0 || result.stars <= 2 ? Model.complaint(rnd) : null;
+        lastRepDelta = Model.repDelta(result.stars);
+        reputation = Math.max(0, Math.min(100, reputation + lastRepDelta));
+        money += result.payout - lastFine;
         xp += result.xp;
         while (xp >= level * 100) {
             xp -= level * 100;
