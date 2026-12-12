@@ -23,6 +23,8 @@ public class Model {
         public int val, score, watts, price;
         public int dur = 100;
         public int dust = 0;
+        /** Kapasitas slot: CASE n1=bay drive, n2=slot GPU; MOBO n1=slot RAM, n2=port SATA, n3=slot GPU. */
+        public int n1, n2, n3;
 
         Part(int cat, String name, String sock, String ram, int val, int score, int watts, int price) {
             this.cat = cat; this.name = name; this.sock = sock; this.ram = ram;
@@ -31,7 +33,7 @@ public class Model {
 
         public Part copy() {
             Part p = new Part(cat, name, sock, ram, val, score, watts, price);
-            p.id = id; p.dur = dur; p.dust = dust;
+            p.id = id; p.dur = dur; p.dust = dust; p.n1 = n1; p.n2 = n2; p.n3 = n3;
             return p;
         }
 
@@ -57,6 +59,11 @@ public class Model {
         CATALOG.add(p);
     }
 
+    private static void caps(int id, int a, int b, int c) {
+        Part p = CATALOG.get(id);
+        p.n1 = a; p.n2 = b; p.n3 = c;
+    }
+
     static {
         add(CASE, "Casing Mini", "", "", 0, 0, 0, 300);
         add(CASE, "Casing Tower", "", "", 1, 0, 0, 500);
@@ -65,6 +72,13 @@ public class Model {
         add(MOBO, "Board A1 (mini)", "S1", "D3", 0, 0, 0, 400);
         add(MOBO, "Board A2 Pro", "S1", "D4", 1, 0, 0, 700);
         add(MOBO, "Board G1 Gaming", "S2", "D4", 1, 0, 0, 1200);
+
+        caps(0, 2, 1, 0);
+        caps(1, 4, 2, 0);
+        caps(2, 6, 2, 0);
+        caps(3, 2, 2, 1);
+        caps(4, 4, 4, 1);
+        caps(5, 4, 6, 2);
 
         add(CPU, "Chip Lite", "S1", "", 0, 20, 45, 350);
         add(CPU, "Chip Plus", "S1", "", 0, 40, 65, 650);
@@ -105,20 +119,105 @@ public class Model {
     // ------------------------------------------------------------------ rakitan
 
     public static class Build {
+        /** Komponen pertama tiap kategori. */
         public Part[] slot = new Part[NCAT];
+        /** Komponen tambahan (RAM, SSD, GPU ke-2 dan seterusnya). */
+        @SuppressWarnings("unchecked")
+        public ArrayList<Part>[] more = new ArrayList[NCAT];
+
+        public List<Part> list(int cat) {
+            List<Part> r = new ArrayList<Part>();
+            if (slot[cat] != null) r.add(slot[cat]);
+            if (more[cat] != null) r.addAll(more[cat]);
+            return r;
+        }
+
+        public List<Part> all() {
+            List<Part> r = new ArrayList<Part>();
+            for (int i = 0; i < NCAT; i++) r.addAll(list(i));
+            return r;
+        }
+
+        public int count(int cat) { return list(cat).size(); }
+
+        public boolean has(Part p) {
+            for (Part q : list(p.cat)) if (q == p) return true;
+            return false;
+        }
+
+        public int sum(int cat) {
+            int s = 0;
+            for (Part q : list(cat)) s += q.val;
+            return s;
+        }
+
+        public void put(Part p) {
+            if (slot[p.cat] == null) slot[p.cat] = p;
+            else {
+                if (more[p.cat] == null) more[p.cat] = new ArrayList<Part>();
+                more[p.cat].add(p);
+            }
+        }
+
+        public void remove(Part p) {
+            int c = p.cat;
+            if (slot[c] == p) {
+                if (more[c] != null && !more[c].isEmpty()) slot[c] = more[c].remove(0);
+                else slot[c] = null;
+            } else if (more[c] != null) {
+                more[c].remove(p);
+            }
+        }
+
+        public void clearCat(int cat) {
+            slot[cat] = null;
+            more[cat] = null;
+        }
+    }
+
+    /** Jumlah maksimal komponen pada kategori, sesuai casing dan motherboard. */
+    public static int capacity(Build b, int cat) {
+        Part cs = b.slot[CASE], mb = b.slot[MOBO];
+        switch (cat) {
+            case RAM: return mb == null ? 1 : mb.n1;
+            case SSD: {
+                int a = cs == null ? 1 : cs.n1, c = mb == null ? 1 : mb.n2;
+                return Math.max(1, Math.min(a, c));
+            }
+            case GPU: {
+                int a = cs == null ? 1 : cs.n2, c = mb == null ? 1 : mb.n3;
+                return Math.max(1, Math.min(a, c));
+            }
+            default: return 1;
+        }
+    }
+
+    /** Pasang komponen. Mengembalikan pesan galat, atau null bila berhasil. */
+    public static String install(Build b, Part p) {
+        if (b.has(p)) return null;
+        int cat = p.cat;
+        if (cat == RAM || cat == SSD || cat == GPU) {
+            if (b.count(cat) >= capacity(b, cat)) return "Slot " + CAT_NAME[cat] + " penuh (maks " + capacity(b, cat) + ")";
+            b.put(p);
+        } else {
+            b.clearCat(cat);
+            b.put(p);
+        }
+        return null;
     }
 
     public static int totalWatts(Build b) {
         int w = BASE_WATTS;
         if (b.slot[CPU] != null) w += b.slot[CPU].watts;
-        if (b.slot[GPU] != null) w += b.slot[GPU].watts;
+        for (Part g : b.list(GPU)) w += g.watts;
         return w;
     }
 
     public static int perfScore(Build b) {
         int s = 0;
         if (b.slot[CPU] != null) s += b.slot[CPU].score;
-        if (b.slot[GPU] != null) s += b.slot[GPU].score;
+        List<Part> gl = b.list(GPU);
+        for (int i = 0; i < gl.size(); i++) s += i == 0 ? gl.get(i).score : gl.get(i).score / 2;
         return s;
     }
 
@@ -133,8 +232,13 @@ public class Model {
         if (mb != null && b.slot[CPU] != null && !mb.sock.equals(b.slot[CPU].sock)) {
             r.add("Soket CPU tidak cocok dengan motherboard");
         }
-        if (mb != null && b.slot[RAM] != null && !mb.ram.equals(b.slot[RAM].ram)) {
-            r.add("Jenis RAM tidak cocok dengan motherboard");
+        if (mb != null) {
+            for (Part rm : b.list(RAM)) {
+                if (!mb.ram.equals(rm.ram)) { r.add("Jenis RAM tidak cocok dengan motherboard"); break; }
+            }
+        }
+        for (int cat : new int[]{RAM, SSD, GPU}) {
+            if (b.count(cat) > capacity(b, cat)) r.add("Terlalu banyak " + CAT_NAME[cat] + " (maks " + capacity(b, cat) + ")");
         }
         if (mb != null && b.slot[CASE] != null && mb.val > b.slot[CASE].val) {
             r.add("Motherboard terlalu besar untuk casing");
@@ -154,7 +258,7 @@ public class Model {
             case RAM: return mb == null || mb.ram.equals(p.ram);
             case MOBO:
                 if (b.slot[CPU] != null && !b.slot[CPU].sock.equals(p.sock)) return false;
-                if (b.slot[RAM] != null && !b.slot[RAM].ram.equals(p.ram)) return false;
+                for (Part rm : b.list(RAM)) if (!rm.ram.equals(p.ram)) return false;
                 if (b.slot[CASE] != null && p.val > b.slot[CASE].val) return false;
                 return true;
             case CASE: return mb == null || mb.val <= p.val;
@@ -213,8 +317,8 @@ public class Model {
     }
 
     public static boolean metScore(Build b, Order o) { return effScore(b) >= o.minScore; }
-    public static boolean metRam(Build b, Order o) { return b.slot[RAM] != null && b.slot[RAM].val >= o.minRam; }
-    public static boolean metSsd(Build b, Order o) { return b.slot[SSD] != null && b.slot[SSD].val >= o.minSsd; }
+    public static boolean metRam(Build b, Order o) { return b.count(RAM) > 0 && b.sum(RAM) >= o.minRam; }
+    public static boolean metSsd(Build b, Order o) { return b.count(SSD) > 0 && b.sum(SSD) >= o.minSsd; }
     public static boolean metGpu(Build b, Order o) { return !o.needGpu || b.slot[GPU] != null; }
 
     public static class Result {
@@ -252,7 +356,7 @@ public class Model {
         if (r.met == r.total) {
             r.stars = 3;
             int sum = 0, n = 0;
-            for (Part p : b.slot) if (p != null) { sum += p.dur; n++; }
+            for (Part p : b.all()) { sum += p.dur; n++; }
             if (n > 0 && sum / n >= 70) r.stars++;
             int psu = b.slot[PSU].val;
             if (psu >= totalWatts(b) * 1.25f) r.stars++;
@@ -296,9 +400,7 @@ public class Model {
     /** Keausan setelah pekerjaan; mengembalikan komponen yang rusak (durabilitas habis). */
     public static List<Part> applyWear(Build b, Random rnd) {
         List<Part> broken = new ArrayList<Part>();
-        for (int i = 0; i < NCAT; i++) {
-            Part p = b.slot[i];
-            if (p == null) continue;
+        for (Part p : b.all()) {
             p.dur -= 6 + rnd.nextInt(9);
             p.dust = Math.min(100, p.dust + 8 + rnd.nextInt(11));
             if (p.dur <= 0) { p.dur = 0; broken.add(p); }
