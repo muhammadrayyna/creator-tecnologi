@@ -480,7 +480,6 @@ public class GameView extends View {
         mb.id = B_MON;
         mb.on = Model.issues(mine).isEmpty();
         btns.add(mb);
-        text(c, "ketuk monitor", 572, 232, 16, 0xAAFFFFFF, Paint.Align.CENTER, false);
         text(c, "Bengkel PC  (prototipe)", W - 20, H - 18, 18, 0x88FFFFFF, Paint.Align.RIGHT, false);
     }
 
@@ -570,7 +569,7 @@ public class GameView extends View {
             b0.id = B_PWR;
             b0.on = true;
             btns.add(b0);
-            text(c, "TOWER PC", x + w / 2f, y + h + 22, 16, 0xFF9AA0B8, Paint.Align.CENTER, true);
+            text(c, "TOWER PC", x + w / 2f, y + h + 12, 16, 0xFF9AA0B8, Paint.Align.CENTER, true);
             return;
         }
         p.setStyle(Paint.Style.STROKE);
@@ -586,7 +585,7 @@ public class GameView extends View {
         b.id = B_PWR;
         b.on = true;
         btns.add(b);
-        text(c, "TOWER PC", x + w / 2f, y + h + 22, 16, 0xFF9AA0B8, Paint.Align.CENTER, true);
+        text(c, "TOWER PC", x + w / 2f, y + h + 12, 16, 0xFF9AA0B8, Paint.Align.CENTER, true);
     }
 
     private void drawMonitorSmall(Canvas c, Build bd, float x, float y, boolean mon, boolean pw, int os) {
@@ -596,11 +595,21 @@ public class GameView extends View {
         if (spr) {
             float mw = 215, mh = mw * 300f / 312f;
             float mx = x + 10, my = y - 6;
-            sx = mx + 0.05f * mw; sy = my + 0.045f * mh; sw = 0.89f * mw; sh = 0.66f * mh;
+            sx = mx + 0.065f * mw; sy = my + 0.07f * mh; sw = 0.865f * mw; sh = 0.665f * mh;
             monSpr = new float[]{mx, my, mw, mh};
             pic(c, "monitor", mx, my, mw, mh, 255);
         } else {
             panel(c, x, y, w, h, 0xFF11152F, 0xFF8892B0);
+        }
+        c.save();
+        if (spr) {
+            path.reset();
+            path.moveTo(monSpr[0] + 0.065f * monSpr[2], monSpr[1] + 0.07f * monSpr[3]);
+            path.lineTo(monSpr[0] + 0.93f * monSpr[2], monSpr[1] + 0.14f * monSpr[3]);
+            path.lineTo(monSpr[0] + 0.925f * monSpr[2], monSpr[1] + 0.735f * monSpr[3]);
+            path.lineTo(monSpr[0] + 0.065f * monSpr[2], monSpr[1] + 0.69f * monSpr[3]);
+            path.close();
+            c.clipPath(path);
         }
         if (!mon) {
             p.setColor(0xFF000000);
@@ -615,6 +624,7 @@ public class GameView extends View {
             p.setShader(null);
             text(c, os >= 0 ? OS_NAME[os] : "tanpa OS", sx + sw / 2f, sy + sh / 2f + 6, 18, 0xFFFFFFFF, Paint.Align.CENTER, true);
         }
+        c.restore();
         Btn sb = new Btn();
         sb.r = new RectF(sx, sy, sx + sw, sy + sh);
         sb.id = B_MON;
@@ -622,7 +632,7 @@ public class GameView extends View {
         btns.add(sb);
         // tombol daya monitor
         float cx = x + w - 24, cy = y + h - 17;
-        if (spr) { cx = monSpr[0] + 0.93f * monSpr[2]; cy = monSpr[1] + 0.8f * monSpr[3]; }
+        if (spr) { cx = monSpr[0] + 0.89f * monSpr[2]; cy = monSpr[1] + 0.82f * monSpr[3]; }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(3f);
         p.setColor(mon ? 0xFF55FF99 : 0xFF666C88);
@@ -654,7 +664,7 @@ public class GameView extends View {
         boolean mon = mineMode ? mineMon : orderMon;
         int os = mineMode ? osIdx : orderOs;
         topBar(c);
-        text(c, mineMode ? "PC SAYA" : "RAKIT ORDER", 700, 44, 26, mineMode ? 0xFFFF7BC0 : 0xFFB98CFF, Paint.Align.LEFT, true);
+        text(c, mineMode ? "PC SAYA" : "RAKIT ORDER", 830, 44, 26, mineMode ? 0xFFFF7BC0 : 0xFFB98CFF, Paint.Align.LEFT, true);
 
         // kiri: kategori
         for (int i = 0; i < Model.NCAT; i++) {
@@ -681,7 +691,7 @@ public class GameView extends View {
         panel(c, 232, 434, 500, 196, 0xCC10163F, 0xFF4A55A0);
         for (int i = 0; i < Model.NCAT; i++) {
             Part q = bd.slot[i];
-            float y = 458 + i * 21;
+            float y = 456 + i * 19;
             text(c, Model.CAT_NAME[i], 248, y, 15, 0xFF9AA0B8, Paint.Align.LEFT, false);
             text(c, q == null ? "-" : q.name, 336, y, 15, q == null ? 0xFF666C88 : 0xFFFFFFFF, Paint.Align.LEFT, q != null);
         }
