@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -43,7 +44,15 @@ public class GameView extends View {
     private final Path path = new Path();
     private final RectF rf = new RectF();
     private final ArrayList<Btn> btns = new ArrayList<Btn>();
-    private float sc = 1f, ox = 0f, oy = 0f;
+    private float sc = 1f, ox = 0f, oy = 0f, ex = 0f;
+
+    private boolean fullWidth() {
+        return screen == S_HUB || screen == S_ORDERS || screen == S_BUILD || screen == S_SHOP;
+    }
+
+    private void shiftBtns(int from, float d) {
+        for (int i = from; i < btns.size(); i++) btns.get(i).r.offset(d, 0);
+    }
     private float time = 0f;
     private long last = 0L;
     private Btn pressed;
@@ -370,7 +379,7 @@ public class GameView extends View {
 
     private void background(Canvas c) {
         p.setShader(new LinearGradient(0, 0, 0, H, 0xFF0B1038, 0xFF1B1F5E, Shader.TileMode.CLAMP));
-        c.drawRect(-400, -200, W + 400, H + 200, p);
+        c.drawRect(-400, -200, W + ex + 400, H + 200, p);
         p.setShader(null);
     }
 
@@ -390,15 +399,17 @@ public class GameView extends View {
         }
 
         sc = Math.min(getWidth() / (float) W, getHeight() / (float) H);
-        ox = (getWidth() - W * sc) / 2f;
+        ox = 0f;
         oy = (getHeight() - H * sc) / 2f;
+        ex = Math.max(0f, getWidth() / sc - W);
         c.drawColor(0xFF05071C);
         c.save();
         c.translate(ox, oy);
         c.scale(sc, sc);
         btns.clear();
         background(c);
-
+        boolean full = fullWidth();
+        if (!full) c.translate(ex / 2f, 0);
         switch (screen) {
             case S_ORDERS: drawOrders(c); break;
             case S_BUILD: drawBuild(c); break;
@@ -410,9 +421,10 @@ public class GameView extends View {
             case S_DESK: drawDesk(c); break;
             default: drawHub(c); break;
         }
+        if (!full) c.translate(-ex / 2f, 0);
         if (toastT > 0) {
-            panel(c, W / 2f - 260, 640, 520, 54, 0xEE2B1B4F, 0xFFB98CFF);
-            text(c, toast, W / 2f, 675, 24, 0xFFFFFFFF, Paint.Align.CENTER, true);
+            panel(c, (W + ex) / 2f - 260, 640, 520, 54, 0xEE2B1B4F, 0xFFB98CFF);
+            text(c, toast, (W + ex) / 2f, 675, 24, 0xFFFFFFFF, Paint.Align.CENTER, true);
         }
         c.restore();
         postInvalidateOnAnimation();
@@ -438,22 +450,25 @@ public class GameView extends View {
     }
 
     private void drawHub(Canvas c) {
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF0F1428);
-        c.drawRect(0, 0, W, H, p);
-        if (!pic(c, "room_1", 0, 0, W, H, 255)) {
+        float rs = 1.05f;
+        float rl = (W + ex) / 2f - W * rs / 2f, rt = H / 2f - H * rs / 2f;
+        Bitmap rb = img("room_1");
+        if (rb != null) {
+            ip.setAlpha(255);
+            // sisi kiri dan kanan diisi warna tepi gambar agar tidak ada bidang kosong
+            ir.set(0, 0, rl + 1, H);
+            c.drawBitmap(rb, new Rect(0, 0, 1, rb.getHeight()), ir, ip);
+            ir.set(rl + W * rs - 1, 0, W + ex, H);
+            c.drawBitmap(rb, new Rect(rb.getWidth() - 1, 0, rb.getWidth(), rb.getHeight()), ir, ip);
+            pic(c, "room_1", rl, rt, W * rs, H * rs, 255);
+        } else {
             poly(c, 0xFF3B1E4A, 640, 330, 920, 470, 640, 610, 360, 470);
-            poly(c, 0xFF2A2F78, 360, 300, 640, 160, 640, 330, 360, 470);
-            poly(c, 0xFF353B93, 640, 160, 920, 300, 920, 470, 640, 330);
         }
         boolean glow = minePower && mineMon;
+        p.setStyle(Paint.Style.FILL);
         if (!glow) {
             p.setColor(0xDD0A1020);
-            c.drawRect(538, 254, 606, 296, p);
-        }
-        if (minePower) {
-            p.setColor(0x6633E0FF);
-            c.drawCircle(660, 420, 5, p);
+            c.drawRect(rl + 538 * rs, rt + 254 * rs, rl + 606 * rs, rt + 296 * rs, p);
         }
 
         topBar(c);
@@ -470,27 +485,28 @@ public class GameView extends View {
             text(c, "Belum ada order. Buka ORDER.", 32, 119, 22, 0xFFCCD4FF, Paint.Align.LEFT, false);
         }
 
-        button(c, 1060, 90, 200, 70, "ORDER", B_ORDERS, true, 0xFF7A3CFF);
-        button(c, 1060, 176, 200, 70, "TOKO", B_SHOP, true, 0xFFE0782C);
-        button(c, 1060, 262, 200, 70, "RAKIT", B_BUILD, active != null, 0xFF1FA85A);
-        button(c, 1060, 348, 200, 70, "BERSIHKAN", B_CLEAN, true, 0xFF2B9FB5);
-        button(c, 1060, 434, 200, 70, "PC SAYA", B_MYPC, true, 0xFFB5367A);
+        button(c, W + ex - 220, 90, 200, 70, "ORDER", B_ORDERS, true, 0xFF7A3CFF);
+        button(c, W + ex - 220, 176, 200, 70, "TOKO", B_SHOP, true, 0xFFE0782C);
+        button(c, W + ex - 220, 262, 200, 70, "RAKIT", B_BUILD, active != null, 0xFF1FA85A);
+        button(c, W + ex - 220, 348, 200, 70, "BERSIHKAN", B_CLEAN, true, 0xFF2B9FB5);
+        button(c, W + ex - 220, 434, 200, 70, "PC SAYA", B_MYPC, true, 0xFFB5367A);
         Btn mb = new Btn();
-        mb.r = new RectF(520, 240, 625, 320);
+        mb.r = new RectF(rl + 520 * rs, rt + 240 * rs, rl + 625 * rs, rt + 320 * rs);
         mb.id = B_MON;
         mb.on = Model.issues(mine).isEmpty();
         btns.add(mb);
-        text(c, "Bengkel PC  (prototipe)", W - 20, H - 18, 18, 0x88FFFFFF, Paint.Align.RIGHT, false);
+        text(c, "Bengkel PC  (prototipe)", W + ex - 20, H - 18, 18, 0x88FFFFFF, Paint.Align.RIGHT, false);
     }
 
     private void drawOrders(Canvas c) {
         topBar(c);
-        text(c, "ORDER MASUK", W / 2f, 100, 40, 0xFFFFFFFF, Paint.Align.CENTER, true);
+        text(c, "ORDER MASUK", (W + ex) / 2f, 100, 40, 0xFFFFFFFF, Paint.Align.CENTER, true);
         for (int i = 0; i < 3; i++) {
             Order o = offers[i];
-            float x = 60 + i * 400, y = 130;
-            panel(c, x, y, 360, 440, 0xDD161C55, 0xFF6C78D8);
-            fit(c, face(o.client, true), x + 270, y + 6, 84, 104);
+            float cw = (W + ex - 48 - 48) / 3f;
+            float x = 24 + i * (cw + 24), y = 130;
+            panel(c, x, y, cw, 440, 0xDD161C55, 0xFF6C78D8);
+            fit(c, face(o.client, true), x + cw - 94, y + 6, 84, 104);
             text(c, o.client, x + 20, y + 44, 26, 0xFFFFD84A, Paint.Align.LEFT, true);
             text(c, o.title, x + 20, y + 80, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
             text(c, "Syarat:", x + 20, y + 130, 20, 0xFFB98CFF, Paint.Align.LEFT, true);
@@ -501,7 +517,7 @@ public class GameView extends View {
             text(c, "OS: " + OS_NAME[o.os], x + 20, y + 292, 22, 0xFFDDE4FF, Paint.Align.LEFT, false);
             text(c, "Hadiah", x + 20, y + 330, 18, 0xFF9AA0B8, Paint.Align.LEFT, false);
             text(c, "Rp " + fmt(o.reward), x + 20, y + 366, 30, 0xFF7CFF9B, Paint.Align.LEFT, true);
-            button(c, x + 20, y + 380, 320, 46, active == null ? "TERIMA" : "SUDAH ADA ORDER", B_ACCEPT + i, active == null, 0xFF1FA85A);
+            button(c, x + 20, y + 380, cw - 40, 46, active == null ? "TERIMA" : "SUDAH ADA ORDER", B_ACCEPT + i, active == null, 0xFF1FA85A);
         }
         button(c, 20, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
     }
@@ -682,13 +698,13 @@ public class GameView extends View {
         }
 
         // tengah atas: meja dengan tower dan monitor
-        panel(c, 232, 74, 500, 350, 0xCC10163F, 0xFF4A55A0);
-        drawTower(c, bd, 262, 100, pw, booting);
-        drawMonitorSmall(c, bd, 470, 110, mon, pw, os);
-        text(c, pw ? "PC menyala" : (booting ? "Booting..." : "PC mati"), 587, 360, 18, pw ? 0xFF55FF99 : 0xFF9AA0B8, Paint.Align.CENTER, true);
+        panel(c, 232, 74, 500 + ex, 350, 0xCC10163F, 0xFF4A55A0);
+        drawTower(c, bd, 262 + ex / 2f, 100, pw, booting);
+        drawMonitorSmall(c, bd, 470 + ex / 2f, 110, mon, pw, os);
+        text(c, pw ? "PC menyala" : (booting ? "Booting..." : "PC mati"), 587 + ex / 2f, 360, 18, pw ? 0xFF55FF99 : 0xFF9AA0B8, Paint.Align.CENTER, true);
 
         // tengah bawah: daftar + status
-        panel(c, 232, 434, 500, 196, 0xCC10163F, 0xFF4A55A0);
+        panel(c, 232, 434, 500 + ex, 196, 0xCC10163F, 0xFF4A55A0);
         for (int i = 0; i < Model.NCAT; i++) {
             Part q = bd.slot[i];
             float y = 456 + i * 19;
@@ -698,7 +714,7 @@ public class GameView extends View {
         int watts = Model.totalWatts(bd);
         Part psu = bd.slot[Model.PSU];
         float tp = Model.temp(bd);
-        float cx = 506;
+        float cx = 506 + ex / 2f;
         text(c, "Daya " + watts + "/" + (psu == null ? 0 : psu.val) + "W", cx, 458, 17,
                 psu != null && watts > psu.val ? 0xFFFF6B6B : 0xFFCCD4FF, Paint.Align.LEFT, true);
         text(c, "Suhu " + (tp > 900 ? "-" : Math.round(tp) + "\u00B0C"), cx, 482, 17,
@@ -718,6 +734,9 @@ public class GameView extends View {
         text(c, st, 248, 618, 16, !iss.isEmpty() ? 0xFFFF9B6B : 0xFF55FF99, Paint.Align.LEFT, true);
 
         // kanan: stok
+        int nStok = btns.size();
+        c.save();
+        c.translate(ex, 0);
         panel(c, 748, 74, 520, 556, 0xCC10163F, 0xFF4A55A0);
         text(c, "STOK: " + Model.CAT_NAME[tab], 768, 106, 22, 0xFFB98CFF, Paint.Align.LEFT, true);
         ArrayList<Part> list = invOf(tab);
@@ -743,6 +762,8 @@ public class GameView extends View {
         button(c, 764, 548, 240, 66, inSel ? "LEPAS" : "PASANG", B_ACT, selected != null && selected.cat == tab, 0xFF2B7BFF);
         if (mineMode) button(c, 1012, 548, 240, 66, "TOKO", B_SHOP, true, 0xFFE0782C);
         else button(c, 1012, 548, 240, 66, "KIRIM PC", B_SEND, iss.isEmpty() && active != null, 0xFF1FA85A);
+        c.restore();
+        shiftBtns(nStok, ex);
         button(c, 232, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
     }
 
@@ -781,7 +802,7 @@ public class GameView extends View {
             panel(c, 16, y, 200, 64, i == tab ? 0xFF3B47B8 : 0xCC161C55, 0xFF6C78D8);
             text(c, Model.CAT_NAME[i], 32, y + 40, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
         }
-        panel(c, 232, 74, 1036, 556, 0xCC10163F, 0xFF4A55A0);
+        panel(c, 232, 74, 1036 + ex, 556, 0xCC10163F, 0xFF4A55A0);
         text(c, "TOKO: " + Model.CAT_NAME[tab], 252, 108, 26, 0xFFFFA24A, Paint.Align.LEFT, true);
         ArrayList<Part> list = shopOf(tab);
         for (int i = 0; i < list.size() && i < 6; i++) {
@@ -789,12 +810,12 @@ public class GameView extends View {
             float y = 130 + i * 78;
             int owned = 0;
             for (Part o : inv) if (o.id == q.id) owned++;
-            panel(c, 252, y, 996, 66, 0xCC161C55, 0xFF6C78D8);
+            panel(c, 252, y, 996 + ex, 66, 0xCC161C55, 0xFF6C78D8);
             fit(c, "part_" + q.id, 258, y + 3, 60, 60);
             text(c, q.name, 330, y + 30, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
             text(c, q.info() + "   (punya " + owned + ")", 330, y + 54, 18, 0xFFB8C0E8, Paint.Align.LEFT, false);
-            text(c, "Rp " + fmt(q.price), 880, y + 42, 26, 0xFF7CFF9B, Paint.Align.RIGHT, true);
-            button(c, 1010, y + 8, 220, 50, "BELI", B_BUY + i, money >= q.price, 0xFFE0782C);
+            text(c, "Rp " + fmt(q.price), 880 + ex, y + 42, 26, 0xFF7CFF9B, Paint.Align.RIGHT, true);
+            button(c, 1010 + ex, y + 8, 220, 50, "BELI", B_BUY + i, money >= q.price, 0xFFE0782C);
         }
         button(c, 232, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
     }
@@ -848,7 +869,7 @@ public class GameView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        float x = (e.getX() - ox) / sc, y = (e.getY() - oy) / sc;
+        float x = (e.getX() - ox) / sc - (fullWidth() ? 0f : ex / 2f), y = (e.getY() - oy) / sc;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 pressed = hit(x, y);
