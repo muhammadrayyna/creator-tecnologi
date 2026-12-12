@@ -83,6 +83,24 @@ public class GameView extends View {
     static final int[] CAT_COL = {0xFF8892B0, 0xFF2E8B57, 0xFF3D7BFF, 0xFFE0A02C, 0xFFB5367A, 0xFF9B59B6, 0xFF16A085, 0xFF33C3E0};
     static final String[] OS_NAME = {"Jendela 11", "Penguin OS", "Jendela 10"};
     static final int[] OS_PRICE = {350, 50, 100}, OS_RAM = {8, 4, 4}, OS_SSD = {256, 120, 120};
+    // harga toko naik turun
+    private final float[] pm = new float[Model.CATALOG.size()];
+    private float priceT = 0f;
+    {
+        java.util.Arrays.fill(pm, 1f);
+    }
+
+    private int price(Part q) {
+        return Math.max(5, Math.round(q.price * pm[q.id] / 5f) * 5);
+    }
+
+    private void stepPrices() {
+        for (int i = 0; i < pm.length; i++) {
+            float v = pm[i] + (rnd.nextFloat() - 0.5f) * 0.16f + (1f - pm[i]) * 0.12f;
+            pm[i] = Math.max(0.7f, Math.min(1.5f, v));
+        }
+    }
+
     private float market = 100f, units = 0f, stockT = 0f, mineAcc = 0f, dustT = 0f, saveT = 0f;
     private final float[] hist = new float[40];
     private int jobIdx = -1;
@@ -165,6 +183,9 @@ public class GameView extends View {
         for (int i = 0; i < Model.NCAT; i++) mb.append(mine.slot[i] == null ? -1 : inv.indexOf(mine.slot[i])).append(',');
         e.putString("mine", mb.toString());
         e.putInt("rep", reputation).putBoolean("mmon", mineMon).putBoolean("mpow", minePower).putInt("os", osIdx).putInt("apps", appsOwned).putFloat("market", market).putFloat("units", units).putFloat("macc", mineAcc);
+        StringBuilder pb2 = new StringBuilder();
+        for (float v : pm) pb2.append(v).append(',');
+        e.putString("pm", pb2.toString());
         e.putLong("wall", System.currentTimeMillis());
         e.apply();
     }
@@ -197,6 +218,10 @@ public class GameView extends View {
             mineMon = sp.getBoolean("mmon", false);
             reputation = sp.getInt("rep", 50);
             market = sp.getFloat("market", 100f);
+            String[] pz = sp.getString("pm", "").split(",");
+            for (int i = 0; i < pm.length && i < pz.length; i++) {
+                try { pm[i] = Float.parseFloat(pz[i]); } catch (Exception ex2) { pm[i] = 1f; }
+            }
             units = sp.getFloat("units", 0f);
             mineAcc = sp.getFloat("macc", 0f);
             String ms = sp.getString("mine", "");
@@ -252,6 +277,11 @@ public class GameView extends View {
                 osBusy = -1;
                 save();
             }
+        }
+        priceT += dt;
+        if (priceT >= 40f) {
+            priceT = 0f;
+            stepPrices();
         }
         stockT += dt;
         while (stockT >= 1.5f) {
@@ -814,8 +844,11 @@ public class GameView extends View {
             fit(c, "part_" + q.id, 258, y + 3, 60, 60);
             text(c, q.name, 330, y + 30, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
             text(c, q.info() + "   (punya " + owned + ")", 330, y + 54, 18, 0xFFB8C0E8, Paint.Align.LEFT, false);
-            text(c, "Rp " + fmt(q.price), 880 + ex, y + 42, 26, 0xFF7CFF9B, Paint.Align.RIGHT, true);
-            button(c, 1010 + ex, y + 8, 220, 50, "BELI", B_BUY + i, money >= q.price, 0xFFE0782C);
+            int pr = price(q);
+            int pct = Math.round((pm[q.id] - 1f) * 100f);
+            text(c, "Rp " + fmt(pr), 880 + ex, y + 34, 26, pct > 5 ? 0xFFFF9B6B : (pct < -5 ? 0xFF7CFF9B : 0xFFFFFFFF), Paint.Align.RIGHT, true);
+            text(c, pct > 0 ? "\u25B2 +" + pct + "%" : pct < 0 ? "\u25BC " + pct + "%" : "normal", 880 + ex, y + 58, 17, pct > 0 ? 0xFFFF9B6B : (pct < 0 ? 0xFF7CFF9B : 0xFF9AA0B8), Paint.Align.RIGHT, false);
+            button(c, 1010 + ex, y + 8, 220, 50, "BELI", B_BUY + i, money >= pr, 0xFFE0782C);
         }
         button(c, 232, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
     }
@@ -1007,8 +1040,8 @@ public class GameView extends View {
         if (id >= B_BUY && id < B_BUY + 10) {
             ArrayList<Part> l = shopOf(tab);
             int i = id - B_BUY;
-            if (i < l.size() && money >= l.get(i).price) {
-                money -= l.get(i).price;
+            if (i < l.size() && money >= price(l.get(i))) {
+                money -= price(l.get(i));
                 inv.add(l.get(i).copy());
                 save();
                 say("Dibeli: " + l.get(i).name);
