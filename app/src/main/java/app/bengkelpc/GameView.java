@@ -2,6 +2,8 @@ package app.bengkelpc;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -14,6 +16,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
@@ -88,6 +91,51 @@ public class GameView extends View {
     private float[] bx = new float[0], by = new float[0], br = new float[0];
     private boolean[] bgone = new boolean[0];
     private int blobTotal = 1, cleanStart = 0;
+
+    // ------------------------------------------------------------ gambar
+    private final HashMap<String, Bitmap> imgs = new HashMap<>();
+    private final Paint ip = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final RectF ir = new RectF();
+    private float[] monSpr = new float[4];
+
+    private Bitmap img(String n) {
+        if (imgs.containsKey(n)) return imgs.get(n);
+        Bitmap b = null;
+        try {
+            String f = n.startsWith("room_") ? n + ".jpg" : n + ".png";
+            java.io.InputStream in = getContext().getAssets().open("img/" + f);
+            b = BitmapFactory.decodeStream(in);
+            in.close();
+        } catch (Exception e) {
+            b = null;
+        }
+        imgs.put(n, b);
+        return b;
+    }
+
+    // gambar diisi penuh ke kotak
+    private boolean pic(Canvas c, String n, float x, float y, float w, float h, int alpha) {
+        Bitmap b = img(n);
+        if (b == null) return false;
+        ip.setAlpha(alpha);
+        ir.set(x, y, x + w, y + h);
+        c.drawBitmap(b, null, ir, ip);
+        return true;
+    }
+
+    // gambar dimuat dalam kotak, rasio dijaga, rata tengah
+    private boolean fit(Canvas c, String n, float x, float y, float w, float h) {
+        Bitmap b = img(n);
+        if (b == null) return false;
+        float s = Math.min(w / b.getWidth(), h / b.getHeight());
+        float dw = b.getWidth() * s, dh = b.getHeight() * s;
+        return pic(c, n, x + (w - dw) / 2f, y + (h - dh) / 2f, dw, dh, 255);
+    }
+
+    private String face(String client, boolean happy) {
+        int h = client == null ? 0 : Math.abs(client.hashCode());
+        return "cl_" + (h % 2 == 0 ? "a" : "b") + (happy ? "_happy" : "_angry");
+    }
 
     public GameView(Context c) {
         super(c);
@@ -382,28 +430,31 @@ public class GameView extends View {
         c.drawRoundRect(rf, 8, 8, p);
         text(c, xp + "/" + need, 262, 41, 18, 0xFFCCD4FF, Paint.Align.LEFT, false);
         panel(c, 650, 12, 150, 44, 0xAA10163F, 0xFF4A55A0);
-        text(c, "Rep " + reputation, 668, 43, 24, reputation >= 50 ? 0xFF55C8FF : 0xFFFFB04A, Paint.Align.LEFT, true);
+        fit(c, "ic_star", 656, 16, 36, 36);
+        text(c, "Rep " + reputation, 698, 43, 24, reputation >= 50 ? 0xFF55C8FF : 0xFFFFB04A, Paint.Align.LEFT, true);
         panel(c, 390, 12, 250, 44, 0xAA10163F, 0xFF4A55A0);
-        text(c, "Rp " + fmt(money), 410, 43, 26, 0xFF7CFF9B, Paint.Align.LEFT, true);
+        fit(c, "ic_coin", 396, 16, 36, 36);
+        text(c, "Rp " + fmt(money), 440, 43, 26, 0xFF7CFF9B, Paint.Align.LEFT, true);
     }
 
     private void drawHub(Canvas c) {
-        // lantai dan dinding isometrik
-        poly(c, 0xFF3B1E4A, 640, 330, 920, 470, 640, 610, 360, 470);
-        poly(c, 0xFF2A2F78, 360, 300, 640, 160, 640, 330, 360, 470);
-        poly(c, 0xFF353B93, 640, 160, 920, 300, 920, 470, 640, 330);
-        // tempat tidur
-        isoBox(c, 500, 480, 80, 40, 26, 0xFF8FB07A, 0xFF5E7A52, 0xFF4B6442);
-        isoBox(c, 450, 465, 26, 14, 40, 0xFFB9855A, 0xFF8A5E3C, 0xFF704A2E);
-        // meja
-        isoBox(c, 780, 420, 90, 44, 64, 0xFFC08A52, 0xFF8F6338, 0xFF74502D);
-        // PC dan monitor
-        boolean glow = minePower;
-        isoBox(c, 735, 350, 18, 9, 54, 0xFFDDE4F0, 0xFFB0BACC, 0xFF8E99AF);
-        p.setColor(glow ? 0xFF33E0FF : 0xFF556080);
-        c.drawRect(742, 300, 748, 335, p);
-        isoBox(c, 820, 352, 34, 8, 40, 0xFF222844, 0xFF161A33, 0xFF10132A);
-        poly(c, glow ? 0xFF2E86FF : 0xFF1B2040, 820, 310, 852, 322, 852, 346, 820, 334);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF0F1428);
+        c.drawRect(0, 0, W, H, p);
+        if (!pic(c, "room_1", 0, 0, W, H, 255)) {
+            poly(c, 0xFF3B1E4A, 640, 330, 920, 470, 640, 610, 360, 470);
+            poly(c, 0xFF2A2F78, 360, 300, 640, 160, 640, 330, 360, 470);
+            poly(c, 0xFF353B93, 640, 160, 920, 300, 920, 470, 640, 330);
+        }
+        boolean glow = minePower && mineMon;
+        if (!glow) {
+            p.setColor(0xDD0A1020);
+            c.drawRect(538, 254, 606, 296, p);
+        }
+        if (minePower) {
+            p.setColor(0x6633E0FF);
+            c.drawCircle(660, 420, 5, p);
+        }
 
         topBar(c);
 
@@ -425,11 +476,11 @@ public class GameView extends View {
         button(c, 1060, 348, 200, 70, "BERSIHKAN", B_CLEAN, true, 0xFF2B9FB5);
         button(c, 1060, 434, 200, 70, "PC SAYA", B_MYPC, true, 0xFFB5367A);
         Btn mb = new Btn();
-        mb.r = new RectF(790, 295, 870, 360);
+        mb.r = new RectF(520, 240, 625, 320);
         mb.id = B_MON;
         mb.on = Model.issues(mine).isEmpty();
         btns.add(mb);
-        text(c, "ketuk monitor", 830, 288, 16, 0xAAFFFFFF, Paint.Align.CENTER, false);
+        text(c, "ketuk monitor", 572, 232, 16, 0xAAFFFFFF, Paint.Align.CENTER, false);
         text(c, "Bengkel PC  (prototipe)", W - 20, H - 18, 18, 0x88FFFFFF, Paint.Align.RIGHT, false);
     }
 
@@ -440,7 +491,8 @@ public class GameView extends View {
             Order o = offers[i];
             float x = 60 + i * 400, y = 130;
             panel(c, x, y, 360, 440, 0xDD161C55, 0xFF6C78D8);
-            text(c, o.client, x + 20, y + 44, 30, 0xFFFFD84A, Paint.Align.LEFT, true);
+            fit(c, face(o.client, true), x + 270, y + 6, 84, 104);
+            text(c, o.client, x + 20, y + 44, 26, 0xFFFFD84A, Paint.Align.LEFT, true);
             text(c, o.title, x + 20, y + 80, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
             text(c, "Syarat:", x + 20, y + 130, 20, 0xFFB98CFF, Paint.Align.LEFT, true);
             text(c, "Skor performa >= " + o.minScore, x + 20, y + 164, 22, 0xFFDDE4FF, Paint.Align.LEFT, false);
@@ -462,12 +514,18 @@ public class GameView extends View {
     private void drawTower(Canvas c, Build bd, float x, float y, boolean pw, boolean booting) {
         float w = 170, h = 300;
         boolean hasCase = bd.slot[Model.CASE] != null;
-        panel(c, x, y, w, h, hasCase ? 0xFF1D2250 : 0x661D2250, hasCase ? 0xFF8892B0 : 0xFF555A7A);
-        // jendela samping
-        rf.set(x + 14, y + 62, x + w - 14, y + h - 16);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF0A0D26);
-        c.drawRoundRect(rf, 8, 8, p);
+        Bitmap tb = img("tower");
+        float tw = tb != null ? tb.getWidth() * h / tb.getHeight() : w;
+        float tx = x + w / 2f - tw / 2f;
+        if (tb != null) {
+            pic(c, "tower", tx, y, tw, h, hasCase ? 255 : 90);
+        } else {
+            panel(c, x, y, w, h, hasCase ? 0xFF1D2250 : 0x661D2250, hasCase ? 0xFF8892B0 : 0xFF555A7A);
+            rf.set(x + 14, y + 62, x + w - 14, y + h - 16);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF0A0D26);
+            c.drawRoundRect(rf, 8, 8, p);
+        }
         int[] rows = {Model.MOBO, Model.CPU, Model.RAM, Model.GPU, Model.PSU, Model.SSD, Model.COOL};
         float rh = (h - 78 - 16) / rows.length;
         for (int i = 0; i < rows.length; i++) {
@@ -475,10 +533,12 @@ public class GameView extends View {
             float ry = y + 70 + i * rh;
             Part q = bd.slot[k];
             rf.set(x + 22, ry + 2, x + w - 22, ry + rh - 2);
+            if (tb != null) rf.set(tx + 14, ry + 2, tx + 0.58f * tw, ry + rh - 2);
             if (q != null) {
-                p.setColor(CAT_COL[k]);
+                p.setColor((tb != null ? 0xCC000000 : 0xFF000000) | (CAT_COL[k] & 0xFFFFFF));
                 c.drawRoundRect(rf, 5, 5, p);
-                text(c, Model.CAT_NAME[k], x + 30, ry + rh / 2f + 5, 14, 0xFFFFFFFF, Paint.Align.LEFT, true);
+                if (tb != null) fit(c, "part_" + q.id, rf.left + 1, rf.top, rf.height(), rf.height());
+                text(c, Model.CAT_NAME[k], rf.left + (tb != null ? rf.height() + 4 : 8), ry + rh / 2f + 5, 14, 0xFFFFFFFF, Paint.Align.LEFT, true);
                 if (pw && k == Model.COOL) {
                     p.setColor(0xFFFFFFFF);
                     c.drawCircle(x + w - 40, ry + rh / 2f, 6 + (float) Math.sin(time * 12f) * 1.5f, p);
@@ -489,12 +549,30 @@ public class GameView extends View {
                 p.setColor(0xFF444A70);
                 c.drawRoundRect(rf, 5, 5, p);
                 p.setStyle(Paint.Style.FILL);
-                text(c, Model.CAT_NAME[k], x + 30, ry + rh / 2f + 5, 14, 0xFF444A70, Paint.Align.LEFT, false);
+                text(c, Model.CAT_NAME[k], rf.left + 8, ry + rh / 2f + 5, 14, 0xFF6A7098, Paint.Align.LEFT, false);
             }
         }
         // tombol daya
         float cx = x + w / 2f, cy = y + 30;
+        if (tb != null) {
+            cx = tx + 0.845f * tw;
+            cy = y + 0.264f * h;
+        }
         boolean blink = booting && ((int) (time * 6f) % 2 == 0);
+        if (tb != null) {
+            if (pw || blink) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(pw ? 0x6655FF99 : 0x66FFD84A);
+                c.drawCircle(cx, cy, 14, p);
+            }
+            Btn b0 = new Btn();
+            b0.r = new RectF(cx - 36, cy - 34, cx + 36, cy + 34);
+            b0.id = B_PWR;
+            b0.on = true;
+            btns.add(b0);
+            text(c, "TOWER PC", x + w / 2f, y + h + 22, 16, 0xFF9AA0B8, Paint.Align.CENTER, true);
+            return;
+        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(4f);
         p.setColor(pw ? 0xFF55FF99 : (blink ? 0xFFFFD84A : 0xFF666C88));
@@ -513,8 +591,17 @@ public class GameView extends View {
 
     private void drawMonitorSmall(Canvas c, Build bd, float x, float y, boolean mon, boolean pw, int os) {
         float w = 235, h = 165;
-        panel(c, x, y, w, h, 0xFF11152F, 0xFF8892B0);
+        boolean spr = img("monitor") != null;
         float sx = x + 10, sy = y + 10, sw = w - 20, sh = h - 44;
+        if (spr) {
+            float mw = 215, mh = mw * 300f / 312f;
+            float mx = x + 10, my = y - 6;
+            sx = mx + 0.05f * mw; sy = my + 0.045f * mh; sw = 0.89f * mw; sh = 0.66f * mh;
+            monSpr = new float[]{mx, my, mw, mh};
+            pic(c, "monitor", mx, my, mw, mh, 255);
+        } else {
+            panel(c, x, y, w, h, 0xFF11152F, 0xFF8892B0);
+        }
         if (!mon) {
             p.setColor(0xFF000000);
             c.drawRect(sx, sy, sx + sw, sy + sh, p);
@@ -535,6 +622,7 @@ public class GameView extends View {
         btns.add(sb);
         // tombol daya monitor
         float cx = x + w - 24, cy = y + h - 17;
+        if (spr) { cx = monSpr[0] + 0.93f * monSpr[2]; cy = monSpr[1] + 0.8f * monSpr[3]; }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(3f);
         p.setColor(mon ? 0xFF55FF99 : 0xFF666C88);
@@ -546,9 +634,11 @@ public class GameView extends View {
         pb.id = B_MPWR;
         pb.on = true;
         btns.add(pb);
-        p.setColor(0xFF2A3070);
-        c.drawRect(x + w / 2f - 14, y + h, x + w / 2f + 14, y + h + 24, p);
-        c.drawRect(x + w / 2f - 46, y + h + 24, x + w / 2f + 46, y + h + 32, p);
+        if (!spr) {
+            p.setColor(0xFF2A3070);
+            c.drawRect(x + w / 2f - 14, y + h, x + w / 2f + 14, y + h + 24, p);
+            c.drawRect(x + w / 2f - 46, y + h + 24, x + w / 2f + 46, y + h + 32, p);
+        }
         text(c, "MONITOR", x + w / 2f, y + h + 54, 16, 0xFF9AA0B8, Paint.Align.CENTER, true);
     }
 
@@ -633,8 +723,9 @@ public class GameView extends View {
             b.on = true;
             btns.add(b);
             panel(c, 764, y, 488, 58, q == selected ? 0xFF3B47B8 : 0xCC161C55, in ? 0xFF55FF99 : (lock ? 0xFF888888 : (fit ? 0xFF6C78D8 : 0xFFFF6B6B)));
-            text(c, q.name, 780, y + 26, 22, 0xFFFFFFFF, Paint.Align.LEFT, true);
-            text(c, q.info() + (fit ? "" : "  (tidak cocok)"), 780, y + 48, 17, fit ? 0xFFB8C0E8 : 0xFFFF9B9B, Paint.Align.LEFT, false);
+            fit(c, "part_" + q.id, 772, y + 4, 50, 50);
+            text(c, q.name, 832, y + 26, 22, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            text(c, q.info() + (fit ? "" : "  (tidak cocok)"), 832, y + 48, 17, fit ? 0xFFB8C0E8 : 0xFFFF9B9B, Paint.Align.LEFT, false);
             text(c, in ? "terpasang" : lock ? "dipakai" : q.dur + "%  debu " + q.dust + "%", 1236, y + 36, 20, in ? 0xFF55FF99 : (q.dur < 30 ? 0xFFFF6B6B : 0xFFCCD4FF), Paint.Align.RIGHT, true);
         }
         if (list.isEmpty()) text(c, "Kosong. Beli di TOKO.", 768, 160, 22, 0xFF9AA0B8, Paint.Align.LEFT, false);
@@ -689,8 +780,9 @@ public class GameView extends View {
             int owned = 0;
             for (Part o : inv) if (o.id == q.id) owned++;
             panel(c, 252, y, 996, 66, 0xCC161C55, 0xFF6C78D8);
-            text(c, q.name, 272, y + 30, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
-            text(c, q.info() + "   (punya " + owned + ")", 272, y + 54, 18, 0xFFB8C0E8, Paint.Align.LEFT, false);
+            fit(c, "part_" + q.id, 258, y + 3, 60, 60);
+            text(c, q.name, 330, y + 30, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            text(c, q.info() + "   (punya " + owned + ")", 330, y + 54, 18, 0xFFB8C0E8, Paint.Align.LEFT, false);
             text(c, "Rp " + fmt(q.price), 880, y + 42, 26, 0xFF7CFF9B, Paint.Align.RIGHT, true);
             button(c, 1010, y + 8, 220, 50, "BELI", B_BUY + i, money >= q.price, 0xFFE0782C);
         }
@@ -701,6 +793,7 @@ public class GameView extends View {
         topBar(c);
         panel(c, 340, 110, 600, 480, 0xEE161C55, 0xFFB98CFF);
         text(c, result.ok ? "PC TERKIRIM" : "GAGAL", W / 2f, 170, 40, 0xFFFFFFFF, Paint.Align.CENTER, true);
+        if (active != null) fit(c, face(active.client, result.ok && result.stars >= 3), 356, 112, 100, 120);
         text(c, active == null ? "" : active.client, W / 2f, 212, 26, 0xFFFFD84A, Paint.Align.CENTER, true);
         // bintang
         for (int i = 0; i < 5; i++) {
