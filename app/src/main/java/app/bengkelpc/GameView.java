@@ -159,9 +159,56 @@ public class GameView extends View {
         return pic(c, n, x + (w - dw) / 2f, y + (h - dh) / 2f, dw, dh, 255);
     }
 
+    // latar penuh layar, diskalakan menutup seluruh area
+    private void cover(Canvas c, String n, int overlay) {
+        Bitmap b = img(n);
+        if (b == null) return;
+        float vw = W + ex;
+        float s = Math.max(vw / b.getWidth(), H / (float) b.getHeight());
+        float w = b.getWidth() * s, h = b.getHeight() * s;
+        pic(c, n, (vw - w) / 2f, (H - h) / 2f, w, h, 255);
+        if (overlay != 0) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(overlay);
+            c.drawRect(0, 0, vw, H, p);
+        }
+    }
+
+    // tombol ikon dengan label di bawahnya
+    private void iconBtn(Canvas c, String icon, String label, float x, float y, float sz, int id, boolean on, boolean badge) {
+        Btn b = new Btn();
+        b.r = new RectF(x, y, x + sz, y + sz + 24);
+        b.id = id;
+        b.on = on;
+        btns.add(b);
+        boolean down = pressed != null && pressed.id == id && pressed.on;
+        float d = down ? 4f : 0f;
+        pic(c, icon, x + d, y + d, sz - 2 * d, sz - 2 * d, on ? 255 : 90);
+        text(c, label, x + sz / 2f + 1, y + sz + 19, 15, 0xFF000000, Paint.Align.CENTER, true);
+        text(c, label, x + sz / 2f, y + sz + 18, 15, on ? 0xFFFFFFFF : 0xFF9AA0B8, Paint.Align.CENTER, true);
+        if (badge) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFE02B3C);
+            c.drawCircle(x + sz - 8, y + 10, 13, p);
+            text(c, "!", x + sz - 8, y + 17, 20, 0xFFFFFFFF, Paint.Align.CENTER, true);
+        }
+    }
+
+    private String rarity(Part q) {
+        return q.price < 450 ? "b" : (q.price < 1100 ? "a" : "s");
+    }
+
+    // kartu komponen: bingkai rarity + gambar + nama
+    private void partCard(Canvas c, Part q, float x, float y, float w, float h, int alpha, String line2) {
+        pic(c, "card_" + rarity(q), x, y, w, h, alpha);
+        fit(c, "part_" + q.id, x + 0.14f * w, y + 0.2f * h, 0.72f * w, 0.42f * h);
+        text(c, q.name, x + w / 2f, y + 0.69f * h, Math.max(12f, w * 0.095f), 0xFFFFFFFF, Paint.Align.CENTER, true);
+        text(c, line2, x + w / 2f, y + 0.9f * h, Math.max(11f, w * 0.085f), 0xFFFFFFFF, Paint.Align.CENTER, true);
+    }
+
     private String face(String client, boolean happy) {
         int h = client == null ? 0 : Math.abs(client.hashCode());
-        return "cl_" + (h % 2 == 0 ? "a" : "b") + (happy ? "_happy" : "_angry");
+        return "cl_" + "abcd".charAt(h % 4) + (happy ? "_happy" : "_angry");
     }
 
     public GameView(Context c) {
@@ -411,6 +458,10 @@ public class GameView extends View {
         p.setShader(new LinearGradient(0, 0, 0, H, 0xFF0B1038, 0xFF1B1F5E, Shader.TileMode.CLAMP));
         c.drawRect(-400, -200, W + ex + 400, H + 200, p);
         p.setShader(null);
+        if (screen == S_BUILD) cover(c, "bg_rakit", 0x66000614);
+        else if (screen == S_SHOP) cover(c, "bg_toko", 0x22000000);
+        else if (screen == S_ORDERS) cover(c, "bg_order", 0x55000614);
+        else if (screen == S_DESK) cover(c, "bg_meja", 0x33000000);
     }
 
     // ------------------------------------------------------------------ gambar
@@ -509,17 +560,18 @@ public class GameView extends View {
             text(c, "ORDER AKTIF", 32, 104, 18, 0xFFB98CFF, Paint.Align.LEFT, true);
             text(c, active.client + " - " + active.title, 32, 134, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
             text(c, "Hadiah Rp " + fmt(active.reward), 32, 166, 22, 0xFF7CFF9B, Paint.Align.LEFT, false);
-            text(c, "Tekan RAKIT untuk mulai", 32, 192, 18, 0xFFCCD4FF, Paint.Align.LEFT, false);
+            text(c, "Ketuk ikon RAKIT untuk mulai", 32, 192, 18, 0xFFCCD4FF, Paint.Align.LEFT, false);
         } else {
             panel(c, 16, 76, 330, 70, 0xCC10163F, 0xFF4A55A0);
-            text(c, "Belum ada order. Buka ORDER.", 32, 119, 22, 0xFFCCD4FF, Paint.Align.LEFT, false);
+            text(c, "Belum ada order. Ketuk ikon ORDER.", 32, 119, 22, 0xFFCCD4FF, Paint.Align.LEFT, false);
         }
 
-        button(c, W + ex - 220, 90, 200, 70, "ORDER", B_ORDERS, true, 0xFF7A3CFF);
-        button(c, W + ex - 220, 176, 200, 70, "TOKO", B_SHOP, true, 0xFFE0782C);
-        button(c, W + ex - 220, 262, 200, 70, "RAKIT", B_BUILD, active != null, 0xFF1FA85A);
-        button(c, W + ex - 220, 348, 200, 70, "BERSIHKAN", B_CLEAN, true, 0xFF2B9FB5);
-        button(c, W + ex - 220, 434, 200, 70, "PC SAYA", B_MYPC, true, 0xFFB5367A);
+        float bx = 20, by = H - 126, bs = 88, bg2 = 14;
+        iconBtn(c, "ib_rakit", "RAKIT", bx, by, bs, B_BUILD, active != null, active != null);
+        iconBtn(c, "ib_toko", "TOKO", bx + (bs + bg2), by, bs, B_SHOP, true, false);
+        iconBtn(c, "ib_order", "ORDER", bx + 2 * (bs + bg2), by, bs, B_ORDERS, true, active == null);
+        iconBtn(c, "ib_tas", "PC SAYA", bx + 3 * (bs + bg2), by, bs, B_MYPC, true, false);
+        iconBtn(c, "ib_kuas", "BERSIHKAN", bx + 4 * (bs + bg2), by, bs, B_CLEAN, true, false);
         Btn mb = new Btn();
         mb.r = new RectF(rl + 520 * rs, rt + 240 * rs, rl + 625 * rs, rt + 320 * rs);
         mb.id = B_MON;
@@ -712,24 +764,46 @@ public class GameView extends View {
         topBar(c);
         text(c, mineMode ? "PC SAYA" : "RAKIT ORDER", 830, 44, 26, mineMode ? 0xFFFF7BC0 : 0xFFB98CFF, Paint.Align.LEFT, true);
 
-        // kiri: kategori
+        // kiri: slot komponen (kotak heksagon)
         for (int i = 0; i < Model.NCAT; i++) {
             boolean sel = i == tab;
             boolean done = bd.slot[i] != null;
-            float y = 74 + i * 70;
+            float tx0 = 16 + (i % 2) * 106, ty0 = 78 + (i / 2) * 136;
             Btn b = new Btn();
-            b.r = new RectF(16, y, 216, y + 62);
+            b.r = new RectF(tx0, ty0, tx0 + 98, ty0 + 126);
             b.id = B_TAB + i;
             b.on = true;
             btns.add(b);
-            panel(c, 16, y, 200, 62, sel ? 0xFF3B47B8 : 0xCC161C55, done ? 0xFF55FF99 : 0xFF6C78D8);
-            text(c, Model.CAT_NAME[i], 32, y + 39, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
-            if (done) text(c, "ok", 196, y + 39, 22, 0xFF55FF99, Paint.Align.RIGHT, true);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(sel ? 0x663B9BFF : 0x33000000);
+            rf.set(tx0, ty0, tx0 + 98, ty0 + 126);
+            c.drawRoundRect(rf, 14, 14, p);
+            fit(c, "slot_" + i, tx0 + 4, ty0 + 4, 90, 90);
+            if (sel || done) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(sel ? 4f : 3f);
+                p.setColor(sel ? 0xFF55C8FF : 0xFF55FF99);
+                c.drawRoundRect(rf, 14, 14, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            if (done) {
+                p.setColor(0xFF2BD96B);
+                c.drawCircle(tx0 + 84, ty0 + 14, 11, p);
+                text(c, "\u2713", tx0 + 84, ty0 + 20, 16, 0xFF06210F, Paint.Align.CENTER, true);
+            }
+            text(c, Model.CAT_NAME[i], tx0 + 49, ty0 + 116, 16, 0xFFFFFFFF, Paint.Align.CENTER, true);
         }
 
         // tengah atas: meja dengan tower dan monitor
         panel(c, 232, 74, 500 + ex, 350, 0xCC10163F, 0xFF4A55A0);
         drawTower(c, bd, 262 + ex / 2f, 100, pw, booting);
+        float tHot = Model.temp(bd);
+        if (pw && tHot >= 85f && tHot < 900f) {
+            for (int k = 0; k < 3; k++) {
+                float ph = (time * 0.45f + k / 3f) % 1f;
+                pic(c, "fx_smoke_" + (k * 2), 262 + ex / 2f + 20 + k * 40, 120 - ph * 70, 70, 90, (int) (220 * (1f - ph)));
+            }
+        }
         drawMonitorSmall(c, bd, 470 + ex / 2f, 110, mon, pw, os);
         text(c, pw ? "PC menyala" : (booting ? "Booting..." : "PC mati"), 587 + ex / 2f, 360, 18, pw ? 0xFF55FF99 : 0xFF9AA0B8, Paint.Align.CENTER, true);
 
@@ -772,20 +846,27 @@ public class GameView extends View {
         ArrayList<Part> list = invOf(tab);
         for (int i = 0; i < list.size() && i < 6; i++) {
             Part q = list.get(i);
-            float y = 120 + i * 66;
+            float cwd = 148, chd = 196;
+            float x = 764 + (i % 3) * (cwd + 10), y = 112 + (i / 3) * (chd + 10);
             boolean fit = Model.fits(bd, q);
             boolean in = bd.slot[tab] == q;
             boolean lock = isLocked(q);
             Btn b = new Btn();
-            b.r = new RectF(764, y, 1252, y + 58);
+            b.r = new RectF(x, y, x + cwd, y + chd);
             b.id = B_ROW + i;
             b.on = true;
             btns.add(b);
-            panel(c, 764, y, 488, 58, q == selected ? 0xFF3B47B8 : 0xCC161C55, in ? 0xFF55FF99 : (lock ? 0xFF888888 : (fit ? 0xFF6C78D8 : 0xFFFF6B6B)));
-            fit(c, "part_" + q.id, 772, y + 4, 50, 50);
-            text(c, q.name, 832, y + 26, 22, 0xFFFFFFFF, Paint.Align.LEFT, true);
-            text(c, q.info() + (fit ? "" : "  (tidak cocok)"), 832, y + 48, 17, fit ? 0xFFB8C0E8 : 0xFFFF9B9B, Paint.Align.LEFT, false);
-            text(c, in ? "terpasang" : lock ? "dipakai" : q.dur + "%  debu " + q.dust + "%", 1236, y + 36, 20, in ? 0xFF55FF99 : (q.dur < 30 ? 0xFFFF6B6B : 0xFFCCD4FF), Paint.Align.RIGHT, true);
+            String l2 = in ? "terpasang" : lock ? "dipakai" : q.dur + "%  debu " + q.dust + "%";
+            partCard(c, q, x, y, cwd, chd, (fit || in) ? 255 : 120, l2);
+            if (q == selected || in || !fit) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(4f);
+                p.setColor(q == selected ? 0xFF55C8FF : (in ? 0xFF55FF99 : 0xFFFF6B6B));
+                rf.set(x - 2, y - 2, x + cwd + 2, y + chd + 2);
+                c.drawRoundRect(rf, 12, 12, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            if (!fit) text(c, "tidak cocok", x + cwd / 2f, y + 0.18f * chd, 14, 0xFFFF9B9B, Paint.Align.CENTER, true);
         }
         if (list.isEmpty()) text(c, "Kosong. Beli di TOKO.", 768, 160, 22, 0xFF9AA0B8, Paint.Align.LEFT, false);
         boolean inSel = selected != null && bd.slot[tab] == selected;
@@ -822,35 +903,52 @@ public class GameView extends View {
 
     private void drawShop(Canvas c) {
         topBar(c);
+        float vw = W + ex;
+        // penjaga toko di kiri
+        fit(c, "shop_girl", 10, 96, 230, 624);
+        // tab kategori: ikon heksagon
         for (int i = 0; i < Model.NCAT; i++) {
-            float y = 74 + i * 74;
+            float tx0 = 270 + i * 84, ty0 = 72;
             Btn b = new Btn();
-            b.r = new RectF(16, y, 216, y + 64);
+            b.r = new RectF(tx0, ty0, tx0 + 78, ty0 + 78);
             b.id = B_TAB + i;
             b.on = true;
             btns.add(b);
-            panel(c, 16, y, 200, 64, i == tab ? 0xFF3B47B8 : 0xCC161C55, 0xFF6C78D8);
-            text(c, Model.CAT_NAME[i], 32, y + 40, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(i == tab ? 0x883B9BFF : 0x55000000);
+            rf.set(tx0, ty0, tx0 + 78, ty0 + 78);
+            c.drawRoundRect(rf, 12, 12, p);
+            fit(c, "slot_" + i, tx0 + 3, ty0 + 3, 72, 72);
+            if (i == tab) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(4f);
+                p.setColor(0xFF55C8FF);
+                c.drawRoundRect(rf, 12, 12, p);
+                p.setStyle(Paint.Style.FILL);
+            }
         }
-        panel(c, 232, 74, 1036 + ex, 556, 0xCC10163F, 0xFF4A55A0);
-        text(c, "TOKO: " + Model.CAT_NAME[tab], 252, 108, 26, 0xFFFFA24A, Paint.Align.LEFT, true);
+        text(c, "TOKO: " + Model.CAT_NAME[tab], 270 + 8 * 84 + 10, 122, 26, 0xFFFFA24A, Paint.Align.LEFT, true);
         ArrayList<Part> list = shopOf(tab);
-        for (int i = 0; i < list.size() && i < 6; i++) {
+        float area = vw - 16 - 270;
+        float cw = Math.min(230f, (area - 3 * 22f) / 4f), ch = cw * 1.32f;
+        float rowW = list.size() * cw + (list.size() - 1) * 22f;
+        float x0 = 270 + (area - rowW) / 2f;
+        for (int i = 0; i < list.size() && i < 4; i++) {
             Part q = list.get(i);
-            float y = 130 + i * 78;
+            float x = x0 + i * (cw + 22f), y = 166;
             int owned = 0;
             for (Part o : inv) if (o.id == q.id) owned++;
-            panel(c, 252, y, 996 + ex, 66, 0xCC161C55, 0xFF6C78D8);
-            fit(c, "part_" + q.id, 258, y + 3, 60, 60);
-            text(c, q.name, 330, y + 30, 24, 0xFFFFFFFF, Paint.Align.LEFT, true);
-            text(c, q.info() + "   (punya " + owned + ")", 330, y + 54, 18, 0xFFB8C0E8, Paint.Align.LEFT, false);
             int pr = price(q);
             int pct = Math.round((pm[q.id] - 1f) * 100f);
-            text(c, "Rp " + fmt(pr), 880 + ex, y + 34, 26, pct > 5 ? 0xFFFF9B6B : (pct < -5 ? 0xFF7CFF9B : 0xFFFFFFFF), Paint.Align.RIGHT, true);
-            text(c, pct > 0 ? "\u25B2 +" + pct + "%" : pct < 0 ? "\u25BC " + pct + "%" : "normal", 880 + ex, y + 58, 17, pct > 0 ? 0xFFFF9B6B : (pct < 0 ? 0xFF7CFF9B : 0xFF9AA0B8), Paint.Align.RIGHT, false);
-            button(c, 1010 + ex, y + 8, 220, 50, "BELI", B_BUY + i, money >= pr, 0xFFE0782C);
+            partCard(c, q, x, y, cw, ch, 255, "punya " + owned);
+            text(c, q.info(), x + cw / 2f, y + ch + 24, 16, 0xFFFFFFFF, Paint.Align.CENTER, false);
+            text(c, "Rp " + fmt(pr), x + cw / 2f, y + ch + 54, 26, pct > 5 ? 0xFFFF9B6B : (pct < -5 ? 0xFF7CFF9B : 0xFFFFFFFF), Paint.Align.CENTER, true);
+            text(c, pct > 0 ? "\u25B2 +" + pct + "%" : pct < 0 ? "\u25BC " + pct + "%" : "harga normal", x + cw / 2f, y + ch + 76, 16, pct > 0 ? 0xFFFF9B6B : (pct < 0 ? 0xFF7CFF9B : 0xFFB8C0E8), Paint.Align.CENTER, false);
+            button(c, x + 10, y + ch + 88, cw - 20, 44, "BELI", B_BUY + i, money >= pr, 0xFF5BA81E);
         }
-        button(c, 232, 640, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
+        panel(c, 250, 648, 560, 52, 0xEEF2F4FF, 0xFF4A55A0);
+        text(c, "Pilih komponen dan tambahkan ke rakitan Anda.", 270, 681, 20, 0xFF1B1F5E, Paint.Align.LEFT, true);
+        button(c, vw - 176, 644, 160, 56, "KEMBALI", B_BACK, true, 0xFF4A55A0);
     }
 
     private void drawResult(Canvas c) {
@@ -858,6 +956,13 @@ public class GameView extends View {
         panel(c, 340, 110, 600, 480, 0xEE161C55, 0xFFB98CFF);
         text(c, result.ok ? "PC TERKIRIM" : "GAGAL", W / 2f, 170, 40, 0xFFFFFFFF, Paint.Align.CENTER, true);
         if (active != null) fit(c, face(active.client, result.ok && result.stars >= 3), 356, 112, 100, 120);
+        if (result.ok && result.stars >= 4) {
+            for (int k = 0; k < 6; k++) {
+                float ph = (time * 0.6f + k / 6f) % 1f;
+                float sz = 40 + 50 * (float) Math.sin(ph * Math.PI);
+                pic(c, "fx_spark_" + k, 360 + k * 108 - sz / 2f, 130 + (k % 2) * 330 - sz / 2f, sz, sz, (int) (255 * Math.sin(ph * Math.PI)));
+            }
+        }
         text(c, active == null ? "" : active.client, W / 2f, 212, 26, 0xFFFFD84A, Paint.Align.CENTER, true);
         // bintang
         for (int i = 0; i < 5; i++) {
